@@ -9,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -113,6 +114,7 @@ namespace ThinkTX16TControl
         public const string Power = "M12,2 L12,12 M18.36,6.64 A9,9 0 1,1 5.64,6.64";
         public const string Lock = "M5,11 L19,11 L19,21 L5,21 Z M8,11 L8,7 A4,4 0 0,1 16,7 L16,11";
         public const string Close = "M6,6 L18,18 M18,6 L6,18";
+        public const string Check = "M5,12.5 L10,17.5 L19,7";
 
         public static Viewbox Make(string pathData, Brush stroke, double size = 14, double thickness = 1.8)
         {
@@ -767,6 +769,10 @@ namespace ThinkTX16TControl
 
         // Toast bar
         private readonly Border _toastBanner;
+        private readonly TextBlock _toastDetail;
+        private readonly Ellipse _toastSwatch;
+        private readonly TranslateTransform _toastShift = new TranslateTransform(0, -10);
+        private int _toastGen;
         private readonly TextBlock _toastText;
         private readonly DispatcherTimer _toastTimer;
 
@@ -1115,16 +1121,25 @@ namespace ThinkTX16TControl
             var resetLutBtn = RegisterBtn(new StudioButton("重置标准", () =>
             {
                 _controller.SetGpuColorLut(null, null, reset: true);
-                ShowBanner("已重置显卡色温 (6500K) 与伽马 (100%)");
+                ShowBanner("已重置显卡色彩", "色温 6500K · 伽马 100%", KelvinColor(6500));
             }));
             resetLutBtn.InnerBorder.Padding = new Thickness(7, 2.5, 7, 2.5);
 
             _gpuKelvinSlider = new StudioSliderCard(VectorIcons.Sun, "无级色温 (3600K 暖黄 ↔ 9300K 冷白)", 3600, 9300, "K", resetLutBtn, UiPalette.Brush("#F59E0B"));
-            _gpuKelvinSlider.ValueCommitted += v => _controller.SetGpuColorLut(v, null, false);
+            _gpuKelvinSlider.ValueCommitted += v =>
+            {
+                _controller.SetGpuColorLut(v, null, false);
+                ShowBanner("显卡色温 " + v + "K", v < 5600 ? "偏暖 · 适合夜间阅读" : (v > 7400 ? "偏冷 · 通透清爽" : "接近标准白点"), KelvinColor(v));
+            };
             page2.Children.Add(_gpuKelvinSlider);
 
             _gpuGammaSlider = new StudioSliderCard(VectorIcons.Contrast, "伽马明暗通透度 (72% 暗部提亮 ↔ 145% 高反差)", 72, 145, "%");
-            _gpuGammaSlider.ValueCommitted += v => _controller.SetGpuColorLut(null, v, false);
+            _gpuGammaSlider.ValueCommitted += v =>
+            {
+                _controller.SetGpuColorLut(null, v, false);
+                int g = (int)Math.Round(Math.Max(0.0, Math.Min(1.0, (v - 72) / 73.0)) * 200 + 40);
+                ShowBanner("伽马通透度 " + v + "%", v < 97 ? "暗部提亮" : (v > 103 ? "高反差" : "标准明暗"), Color.FromRgb((byte)g, (byte)g, (byte)g));
+            };
             page2.Children.Add(_gpuGammaSlider);
 
             var ctCard = MakeThemedCard();
@@ -1147,7 +1162,14 @@ namespace ThinkTX16TControl
                 var cb = RegisterBtn(new StudioButton(label, () =>
                 {
                     _controller.SetVcp(HardwareController.VCP_COLOR_PRESET, cp);
-                    ShowBanner("已切换色温模式: " + label);
+                    var snapNow = _controller.GetSnapshot(false).activeMonitor;
+                    Color sw = cp == 1 ? Color.FromRgb(232, 240, 255)
+                             : cp == 4 ? KelvinColor(5000)
+                             : cp == 5 ? KelvinColor(6500)
+                             : cp == 6 ? KelvinColor(7500)
+                             : cp == 8 ? KelvinColor(9300)
+                             : (snapNow != null ? RgbGainColor(snapNow.redGain, snapNow.greenGain, snapNow.blueGain) : Colors.White);
+                    ShowBanner("色温模式 · " + label, "机身硬件色彩已切换", sw);
                 }));
                 cb.Margin = new Thickness(2);
                 _colorButtons[cp] = cb;
@@ -1169,7 +1191,7 @@ namespace ThinkTX16TControl
                 var sb = RegisterBtn(new StudioButton(shLabels[sv], () =>
                 {
                     _controller.SetVcp(HardwareController.VCP_SHARPNESS, val);
-                    ShowBanner("已将画面锐度设为 " + val + " / 4");
+                    ShowBanner("画面锐度 " + val + " / 4", val <= 1 ? "柔和细腻 · 适合影音" : (val >= 3 ? "边缘锐利 · 适合文字/设计" : "原生标准"), null);
                 }));
                 sb.Margin = new Thickness(2);
                 _sharpButtons[val] = sb;
@@ -1182,27 +1204,27 @@ namespace ThinkTX16TControl
             // RGB Gains
             page2.Children.Add(MakeSectionLabel("RGB 三通道色彩增益校准 (拖动自动激活自定义 RGB)"));
             _rGainSlider = new StudioSliderCard(null, "R 红色通道增益", 0, 100, "", null, UiPalette.Brush("#EF4444"));
-            _rGainSlider.ValueCommitted += v => _controller.SetVcp(HardwareController.VCP_RED_GAIN, v);
+            _rGainSlider.ValueCommitted += v => { _controller.SetVcp(HardwareController.VCP_RED_GAIN, v); AnnounceRgb(); };
             page2.Children.Add(_rGainSlider);
 
             _gGainSlider = new StudioSliderCard(null, "G 绿色通道增益", 0, 100, "", null, UiPalette.Brush("#10B981"));
-            _gGainSlider.ValueCommitted += v => _controller.SetVcp(HardwareController.VCP_GREEN_GAIN, v);
+            _gGainSlider.ValueCommitted += v => { _controller.SetVcp(HardwareController.VCP_GREEN_GAIN, v); AnnounceRgb(); };
             page2.Children.Add(_gGainSlider);
 
             _bGainSlider = new StudioSliderCard(null, "B 蓝色通道增益", 0, 100, "", null, UiPalette.Brush("#3B82F6"));
-            _bGainSlider.ValueCommitted += v => _controller.SetVcp(HardwareController.VCP_BLUE_GAIN, v);
+            _bGainSlider.ValueCommitted += v => { _controller.SetVcp(HardwareController.VCP_BLUE_GAIN, v); AnnounceRgb(); };
             page2.Children.Add(_bGainSlider);
 
             var colorResetGrid = new UniformGrid { Columns = 2 };
             colorResetGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("恢复默认亮度对比度", () =>
             {
                 _controller.TriggerMonitorAction("reset_lum");
-                ShowBanner("已恢复默认亮度与对比度");
+                ShowBanner("已恢复默认亮度与对比度", "已重新读取硬件寄存器", null);
             }, VectorIcons.Refresh))));
             colorResetGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("恢复默认色彩与色温", () =>
             {
                 _controller.TriggerMonitorAction("reset_color");
-                ShowBanner("已恢复默认色彩与色温");
+                ShowBanner("已恢复默认色彩与色温", "已重新读取硬件寄存器", KelvinColor(6500));
             }, VectorIcons.Refresh))));
             page2.Children.Add(colorResetGrid);
 
@@ -1335,8 +1357,8 @@ namespace ThinkTX16TControl
 
             _tabPages.Add(page3);
 
-            // Wrap all tab pages inside a ScrollViewer + Overlay Grid so window never overflows taskbar and toast floats cleanly at top!
-            var pagesContainer = new StackPanel();
+            // All pages share ONE grid cell: window height = tallest page, constant across tabs (inactive pages use Hidden, not Collapsed)
+            var pagesContainer = new Grid();
             foreach (var tp in _tabPages)
             {
                 mainStack.Children.Remove(tp);
@@ -1359,35 +1381,81 @@ namespace ThinkTX16TControl
             {
                 Text = "就绪",
                 Foreground = Brushes.White,
-                FontSize = 12,
+                FontSize = 12.5,
                 FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Center
+                TextTrimming = TextTrimming.CharacterEllipsis
             };
+            _toastDetail = new TextBlock
+            {
+                Foreground = UiPalette.Brush("#94A3B8"),
+                FontSize = 11,
+                Margin = new Thickness(0, 1, 0, 0),
+                Visibility = Visibility.Collapsed,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var toastCheckIcon = VectorIcons.Make(VectorIcons.Check, Brushes.White, 12, 2.6);
+            var toastIconDisc = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(11),
+                Background = UiPalette.Brush("#10B981"),
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new Grid { Children = { toastCheckIcon } }
+            };
+            toastCheckIcon.HorizontalAlignment = HorizontalAlignment.Center;
+            _toastSwatch = new Ellipse
+            {
+                Width = 20,
+                Height = 20,
+                Stroke = Brushes.White,
+                StrokeThickness = 2,
+                Margin = new Thickness(0, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                Effect = new DropShadowEffect { Color = Colors.White, BlurRadius = 8, ShadowDepth = 0, Opacity = 0.35 }
+            };
+            var toastTextStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 290 };
+            toastTextStack.Children.Add(_toastText);
+            toastTextStack.Children.Add(_toastDetail);
+            var toastRow = new StackPanel { Orientation = Orientation.Horizontal };
+            toastRow.Children.Add(toastIconDisc);
+            toastRow.Children.Add(_toastSwatch);
+            toastRow.Children.Add(toastTextStack);
+
             _toastBanner = new Border
             {
-                Background = UiPalette.Brush("#E82563EB"),
-                BorderBrush = UiPalette.Brush("#60A5FA"),
+                Background = UiPalette.Brush("#F2111827"),
+                BorderBrush = UiPalette.Brush("#3B4C66"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(999),
-                Padding = new Thickness(14, 6, 14, 6),
-                Margin = new Thickness(8, 4, 8, 0),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(12, 8, 16, 8),
+                Margin = new Thickness(8, 6, 8, 0),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Top,
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 12, ShadowDepth = 2, Opacity = 0.35 },
-                Child = _toastText
+                RenderTransform = _toastShift,
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 18, ShadowDepth = 4, Opacity = 0.45 },
+                Child = toastRow
             };
             Panel.SetZIndex(_toastBanner, 99);
             contentOverlayGrid.Children.Add(_toastBanner);
 
             mainStack.Children.Add(contentOverlayGrid);
 
-            _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2300) };
+            _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2400) };
             _toastTimer.Tick += (s, e) =>
             {
                 _toastTimer.Stop();
-                _toastBanner.Visibility = Visibility.Collapsed;
+                int gen = _toastGen;
+                var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(260));
+                fade.Completed += (s2, e2) =>
+                {
+                    if (gen == _toastGen) _toastBanner.Visibility = Visibility.Collapsed;
+                };
+                _toastBanner.BeginAnimation(UIElement.OpacityProperty, fade);
             };
 
             _outerShell.Child = mainStack;
@@ -1491,7 +1559,7 @@ namespace ThinkTX16TControl
             _activeTabIndex = index;
             for (int i = 0; i < _tabPages.Count; i++)
             {
-                _tabPages[i].Visibility = (i == index) ? Visibility.Visible : Visibility.Collapsed;
+                _tabPages[i].Visibility = (i == index) ? Visibility.Visible : Visibility.Hidden;
                 _tabButtons[i].SetSelected(i == index);
             }
         }
@@ -1543,8 +1611,7 @@ namespace ThinkTX16TControl
             _localUrlLabel.Foreground = p.TextSecondary;
             _lanUrlLabel.Foreground = p.TextSecondary;
 
-            _toastBanner.Background = UiPalette.Brush("#F02563EB");
-            _toastText.Foreground = Brushes.White;
+            // Toast keeps its own dark glass style in both themes
 
             _briSlider.ApplyPalette(p);
             _conSlider.ApplyPalette(p);
@@ -1578,13 +1645,67 @@ namespace ThinkTX16TControl
             }
         }
 
-        public void ShowBanner(string message)
+        public void ShowBanner(string message, string detail = null, Color? swatch = null)
         {
             if (string.IsNullOrEmpty(message)) return;
-            _toastText.Text = "✓ " + message;
+            _toastText.Text = message;
+            if (string.IsNullOrEmpty(detail))
+            {
+                _toastDetail.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _toastDetail.Text = detail;
+                _toastDetail.Visibility = Visibility.Visible;
+            }
+            if (swatch.HasValue)
+            {
+                _toastSwatch.Fill = new SolidColorBrush(swatch.Value);
+                _toastSwatch.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _toastSwatch.Visibility = Visibility.Collapsed;
+            }
+
+            _toastGen++;
+            bool wasHidden = _toastBanner.Visibility != Visibility.Visible || _toastBanner.Opacity < 0.5;
+            _toastBanner.BeginAnimation(UIElement.OpacityProperty, null);
             _toastBanner.Visibility = Visibility.Visible;
+            if (wasHidden)
+            {
+                _toastBanner.Opacity = 0;
+                _toastBanner.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(170)));
+                _toastShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-10, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+            else
+            {
+                _toastBanner.Opacity = 1;
+            }
             _toastTimer.Stop();
             _toastTimer.Start();
+        }
+
+        private void AnnounceRgb()
+        {
+            var m = _controller.GetSnapshot(false).activeMonitor;
+            if (m == null) return;
+            ShowBanner("自定义 RGB 增益", string.Format("R {0}  ·  G {1}  ·  B {2}", m.redGain, m.greenGain, m.blueGain), RgbGainColor(m.redGain, m.greenGain, m.blueGain));
+        }
+
+        private static Color RgbGainColor(int r, int g, int b)
+        {
+            Func<int, byte> f = v => (byte)Math.Max(60, Math.Min(255, 110 + v * 1.45));
+            return Color.FromRgb(f(r), f(g), f(b));
+        }
+
+        private static Color KelvinColor(int kelvin)
+        {
+            double t = kelvin / 100.0, r, g, b;
+            if (t <= 66) { r = 255; g = 99.4708025861 * Math.Log(t) - 161.1195681661; b = t <= 19 ? 0 : 138.5177312231 * Math.Log(t - 10) - 305.0447927307; }
+            else { r = 329.698727446 * Math.Pow(t - 60, -0.1332047592); g = 288.1221695283 * Math.Pow(t - 60, -0.0755148492); b = 255; }
+            Func<double, byte> c = v => (byte)Math.Max(0, Math.Min(255, v));
+            return Color.FromRgb(c(r), c(g), c(b));
         }
 
         private void OnResolutionComboChanged(object sender, SelectionChangedEventArgs e)
