@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>thinkplus TX16T · 全功能显示与硬件控制中心</title>
+  <style>
+    :root {
+      --bg-canvas: #f3f6fb;
+      --bg-card: #ffffff;
+      --bg-subtle: #eef2f8;
+      --bg-btn: #f8fafc;
+      --bg-btn-hover: #edf2fa;
+      --track-bg: #e2e8f0;
+      --border-soft: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #dbeafe;
+      --accent-text: #1d4ed8;
+      --brand-red: #e11d48;
+      --emerald: #059669;
+      --emerald-soft: #d1fae5;
+      --amber: #d97706;
+      --shadow-card: 0 6px 22px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03);
+      --font-sans: "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+    }
+
+    body.dark {
+      --bg-canvas: #0b1120;
+      --bg-card: #151f32;
+      --bg-subtle: #0f172a;
+      --bg-btn: #1e293b;
+      --bg-btn-hover: #283548;
+      --track-bg: #334155;
+      --border-soft: #263349;
+      --border-strong: #3b4c66;
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.20);
+      --accent-text: #93c5fd;
+      --emerald: #34d399;
+      --emerald-soft: rgba(16, 185, 129, 0.16);
+      --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+      transition: background 0.2s ease, color 0.2s ease;
+      padding-bottom: 48px;
+    }
+
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 22px 18px;
+    }
+
+    svg.ic {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      flex-shrink: 0;
+    }
+
+    /* Header Bar */
+    .header-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 16px 22px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--brand-red);
+      box-shadow: 0 0 0 4px rgba(225, 29, 72, 0.14);
+      flex-shrink: 0;
+    }
+
+    .brand-h1 {
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge-online {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+    }
+
+    .brand-meta {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      font-family: var(--font-mono);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .select-box {
+      background: var(--bg-btn);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 7px 12px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .select-box:focus {
+      border-color: var(--accent);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-btn);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: var(--bg-btn-hover);
+      border-color: var(--accent);
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+      color: #ffffff;
+    }
+
+    /* Main Grid */
+    .layout-grid {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .layout-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-primary);
+    }
+
+    .card-title svg.ic {
+      color: var(--accent);
+    }
+
+    .card-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    /* Live Monitor Preview */
+    .preview-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px 0 6px;
+    }
+
+    .monitor-bezel {
+      width: 268px;
+      height: 170px;
+      border-radius: 11px;
+      padding: 6px;
+      background: linear-gradient(145deg, #334155, #0f172a);
+      box-shadow: 0 14px 28px rgba(15, 23, 42, 0.22);
+      display: flex;
+      flex-direction: column;
+      transition: width 0.28s ease, height 0.28s ease;
+    }
+
+    .monitor-bezel.portrait {
+      width: 156px;
+      height: 244px;
+    }
+
+    .monitor-glass {
+      flex: 1;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #1e3a8a, #0f172a);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 10px 12px;
+      color: #fff;
+    }
+
+    .monitor-tint {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transition: background 0.2s ease;
+    }
+
+    .glass-row {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      opacity: 0.86;
+    }
+
+    .glass-center {
+      position: relative;
+      z-index: 2;
+      text-align: center;
+    }
+
+    .glass-big {
+      font-family: var(--font-mono);
+      font-size: 25px;
+      font-weight: 800;
+    }
+
+    .glass-sub {
+      font-size: 11px;
+      opacity: 0.82;
+    }
+
+    .monitor-stand {
+      width: 62%;
+      height: 6px;
+      border-radius: 0 0 8px 8px;
+      background: #64748b;
+      margin-top: 2px;
+      opacity: 0.55;
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .spec-item {
+      background: var(--bg-subtle);
+      border-radius: 9px;
+      padding: 8px 11px;
+    }
+
+    .spec-k {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .spec-v {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-top: 1px;
+    }
+
+    /* Pill Grids */
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    @media (max-width: 640px) {
+      .grid-4 { grid-template-columns: repeat(2, 1fr); }
+      .grid-3 { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .sub-block {
+      margin-bottom: 15px;
+    }
+
+    .sub-block:last-child {
+      margin-bottom: 0;
+    }
+
+    .sub-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Sliders */
+    .slider-box {
+      background: var(--bg-subtle);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+
+    .slider-box:last-child {
+      margin-bottom: 0;
+    }
+
+    .slider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+
+    .slider-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .slider-desc {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .slider-val {
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--accent);
+      min-width: 46px;
+      text-align: right;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid var(--accent);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+      cursor: grab;
+      transition: transform 0.12s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:active {
+      transform: scale(1.13);
+    }
+
+    input[type="range"].r-ch::-webkit-slider-thumb { border-color: #ef4444; }
+    input[type="range"].g-ch::-webkit-slider-thumb { border-color: #10b981; }
+    input[type="range"].b-ch::-webkit-slider-thumb { border-color: #3b82f6; }
+
+    .quick-steps {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .step-chip {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 9px;
+      border-radius: 6px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .step-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Presets */
+    .preset-item {
+      background: var(--bg-btn);
+      border: 1px solid var(--border-strong);
+      border-radius: 11px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .preset-item:hover {
+      border-color: var(--accent);
+    }
+
+    .preset-item.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .preset-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .preset-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .del-x {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 0 3px;
+    }
+
+    .del-x:hover {
+      color: var(--brand-red);
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .text-input {
+      flex: 1;
+      background: var(--bg-btn);
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 12.5px;
+      font-family: var(--font-sans);
+      outline: none;
+    }
+
+    .text-input:focus {
+      border-color: var(--accent);
+    }
+
+    /* Switch rows */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: var(--bg-subtle);
+      border-radius: 10px;
+      margin-bottom: 8px;
+      gap: 12px;
+    }
+
+    .hk-list {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-top: 8px;
+    }
+
+    .hk-list td {
+      padding: 5px 2px;
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--text-secondary);
+    }
+
+    .hk-list td:last-child {
+      text-align: right;
+      font-family: var(--font-mono);
+      color: var(--text-primary);
+    }
+
+    kbd {
+      background: var(--bg-btn);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 11px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      background: var(--text-primary);
+      color: var(--bg-card);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Header -->
+    <header class="header-card">
+      <div class="brand-left">
+        <div class="brand-dot"></div>
+        <div>
+          <div class="brand-h1">
+            <span id="hdrName">Lenovo TX16T 控制中心</span>
+            <span class="badge-online" id="connBadge">● 实时同步中</span>
+          </div>
+          <div class="brand-meta" id="hdrMeta">2560×1600 @60Hz · 缩放 150% · DDC/CI 2.2</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <select class="select-box" id="monitorPicker" title="选择受控显示器"></select>
+        <button class="btn" id="btnTheme" title="切换亮色 / 深色主题">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <span id="lblTheme">深色模式</span>
+        </button>
+        <button class="btn" id="btnSync">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M21 4v6h-6M3 20v-6h6M4.5 9A9 9 0 0 1 19 7.5L21 10M19.5 15A9 9 0 0 1 5 16.5L3 14"/></svg>
+          <span>同步硬件</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="layout-grid">
+      <!-- Left Column -->
+      <div class="col">
+        <!-- Live Monitor Preview -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span>便携屏实时状态</span>
+            </div>
+            <span class="card-tag" id="tagAspect">16:10</span>
+          </div>
+
+          <div class="preview-stage">
+            <div class="monitor-bezel" id="visBezel">
+              <div class="monitor-glass" id="visGlass">
+                <div class="monitor-tint" id="visTint"></div>
+                <div class="glass-row">
+                  <span id="visColor">6500K 标准</span>
+                  <span id="visHz">60Hz</span>
+                </div>
+                <div class="glass-center">
+                  <div class="glass-big" id="visBri">32%</div>
+                  <div class="glass-sub" id="visSub">对比度 50% · 功放 50%</div>
+                </div>
+                <div class="glass-row">
+                  <span id="visRes">2560×1600</span>
+                  <span id="visDpi">缩放 150%</span>
+                </div>
+              </div>
+            </div>
+            <div class="monitor-stand"></div>
+          </div>
+
+          <div class="spec-grid">
+            <div class="spec-item">
+              <div class="spec-k">硬件 ID</div>
+              <div class="spec-v" id="specHwId">MLJ1600</div>
+            </div>
+            <div class="spec-item">
+              <div class="spec-k">机身按键状态</div>
+              <div class="spec-v" id="specOsd">已解锁</div>
+            </div>
+            <div class="spec-item">
+              <div class="spec-k">本机免代理地址</div>
+              <div class="spec-v" id="specLocalUrl">127.0.0.1:16160</div>
+            </div>
+            <div class="spec-item" style="cursor:pointer;" id="copyLanBox" title="点击复制同 Wi-Fi 手机遥控地址">
+              <div class="spec-k">手机遥控 (点击复制)</div>
+              <div class="spec-v" id="specLanUrl" style="color:var(--accent);">复制地址</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Scene Presets -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>一键情景预设</span>
+            </div>
+            <span class="card-tag">PRESETS</span>
+          </div>
+          <div class="grid-2" id="presetContainer"></div>
+          <div class="input-row">
+            <input type="text" class="text-input" id="presetNameInput" placeholder="输入名称保存当前参数..." maxlength="18" />
+            <button class="btn btn-primary" id="btnAddPreset">保存预设</button>
+          </div>
+        </section>
+
+        <!-- System & Hotkeys -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9"/></svg>
+              <span>系统驻留与快捷键</span>
+            </div>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <div style="font-size:13px;font-weight:600;">桌面悬浮窗置顶固定</div>
+              <div style="font-size:11px;color:var(--text-muted);">开启后桌面面板固定常驻，不自动收起</div>
+            </div>
+            <button class="btn" id="btnTogglePin">未置顶</button>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <div style="font-size:13px;font-weight:600;">全局键盘快捷键</div>
+              <div style="font-size:11px;color:var(--text-muted);">任意应用内盲调亮度/音量并显示屏幕 OSD</div>
+            </div>
+            <button class="btn" id="btnToggleHotkeys">已开启</button>
+          </div>
+
+          <div class="toggle-row">
+            <div>
+              <div style="font-size:13px;font-weight:600;">开机自动启动至托盘</div>
+              <div style="font-size:11px;color:var(--text-muted);">登录 Windows 时静默后台运行</div>
+            </div>
+            <button class="btn" id="btnToggleAutoStart">已关闭</button>
+          </div>
+
+          <table class="hk-list">
+            <tr><td>屏幕亮度 ±5%</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>↑ / ↓</kbd></td></tr>
+            <tr><td>硬件功放音量 ±5%</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>← / →</kbd></td></tr>
+            <tr><td>系统输出音量 ±5%</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑ / ↓</kbd></td></tr>
+            <tr><td>静音 / 恢复声音</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd></td></tr>
+            <tr><td>情景预设 1 ~ 4</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1 ~ 4</kbd></td></tr>
+          </table>
+        </section>
+      </div>
+
+      <!-- Right Column -->
+      <div class="col">
+        <!-- 1. Display System Settings: Refresh Rate, Resolution, DPI Scale, Rotation, Multi-Screen -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>显示模式、120Hz 高刷、分辨率与屏幕旋转</span>
+            </div>
+            <span class="card-tag">DISPLAY ENGINE</span>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-label">
+              <span>屏幕刷新率 (Refresh Rate)</span>
+              <span style="font-weight:400;color:var(--text-muted);">TX16T 原生支持 120Hz 丝滑高刷</span>
+            </div>
+            <div class="pill-row" id="hzPills"></div>
+          </div>
+
+          <div class="grid-2 sub-block">
+            <div>
+              <div class="sub-label"><span>屏幕分辨率 (Resolution)</span></div>
+              <select class="select-box" id="resSelect" style="width:100%;"></select>
+            </div>
+            <div>
+              <div class="sub-label"><span>界面缩放比例 (Windows DPI)</span></div>
+              <div class="pill-row" id="dpiPills"></div>
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-label"><span>屏幕旋转方向 (适配便携屏竖立支架)</span></div>
+            <div class="grid-4" id="orientGroup">
+              <button class="btn" data-orient="0">横屏 0° (标准)</button>
+              <button class="btn" data-orient="1">竖屏 90° (左立)</button>
+              <button class="btn" data-orient="2">翻转 180° (倒置)</button>
+              <button class="btn" data-orient="3">竖屏 270° (右立)</button>
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-label"><span>多屏投影模式 (Win + P)</span></div>
+            <div class="grid-4">
+              <button class="btn" onclick="doAction('proj_extend', '已切换至扩展多屏模式')">扩展这些显示器</button>
+              <button class="btn" onclick="doAction('proj_clone', '已切换至复制显示器模式')">复制这些显示器</button>
+              <button class="btn" onclick="doAction('proj_internal', '已切换至仅主屏幕')">仅电脑主屏幕</button>
+              <button class="btn" onclick="doAction('proj_external', '已切换至仅便携屏')">仅第二屏幕</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Luminance & Night Filter -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+              <span>背光亮度、对比度与极暗护眼滤镜</span>
+            </div>
+            <span class="card-tag">DDC/CI + OVERLAY</span>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-head">
+              <div>
+                <div class="slider-name">屏幕硬件背光亮度 (VCP 0x10)</div>
+                <div class="slider-desc">直接调节便携屏背光电流硬件寄存器</div>
+              </div>
+              <div class="slider-val" id="txtBri">32%</div>
+            </div>
+            <input type="range" id="sldBri" min="0" max="100" value="32" />
+            <div class="quick-steps" data-for="bri">
+              <span class="step-chip" data-v="15">15% 深夜</span>
+              <span class="step-chip" data-v="35">35% 柔和</span>
+              <span class="step-chip" data-v="55">55% 日常</span>
+              <span class="step-chip" data-v="80">80% 明亮</span>
+              <span class="step-chip" data-v="100">100% 满血</span>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:10px;">
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <div>
+                  <div class="slider-name">画面对比度 (VCP 0x12)</div>
+                  <div class="slider-desc">办公推荐 50%</div>
+                </div>
+                <div class="slider-val" id="txtCon">50%</div>
+              </div>
+              <input type="range" id="sldCon" min="0" max="100" value="50" />
+            </div>
+
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <div>
+                  <div class="slider-name">夜间极暗叠加遮罩</div>
+                  <div class="slider-desc">突破 0% 硬件最低亮度</div>
+                </div>
+                <div class="slider-val" id="txtDim">0%</div>
+              </div>
+              <input type="range" id="sldDim" min="0" max="75" value="0" />
+            </div>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-head">
+              <div>
+                <div class="slider-name">无级防蓝光暖色护眼滤镜</div>
+                <div class="slider-desc">鼠标完全穿透不挡点击，置为 0% 即完全关闭遮罩层</div>
+              </div>
+              <div class="slider-val" id="txtWarm">0%</div>
+            </div>
+            <input type="range" id="sldWarm" min="0" max="60" value="0" />
+          </div>
+        </section>
+
+        <!-- 3. Dual-Stage Audio Mixer -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              <span>双级音量独立控制与音频通道</span>
+            </div>
+            <span class="card-tag">AMP + COREAUDIO</span>
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-head">
+              <div>
+                <div class="slider-name">第一级：便携屏内置硬件功放音量 (VCP 0x62)</div>
+                <div class="slider-desc">替代机身侧边音量实体按键 · 建议固定在 60%~80%</div>
+              </div>
+              <div class="slider-val" id="txtHwVol">50%</div>
+            </div>
+            <input type="range" id="sldHwVol" min="0" max="100" value="50" />
+          </div>
+
+          <div class="slider-box">
+            <div class="slider-head">
+              <div style="flex:1;margin-right:10px;">
+                <div class="slider-name" style="margin-bottom:4px;">第二级：Windows 数字音频输出音量</div>
+                <select class="select-box" id="audioDevicePicker" style="width:100%;max-width:340px;padding:4px 8px;font-size:12px;"></select>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button class="btn" id="btnMute">静音</button>
+                <div class="slider-val" id="txtSysVol">18%</div>
+              </div>
+            </div>
+            <input type="range" id="sldSysVol" min="0" max="100" value="18" />
+          </div>
+        </section>
+
+        <!-- 4. Color Calibration & Sharpness -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+              <span>色温模式、边缘锐度与 RGB 增益校准</span>
+            </div>
+            <button class="btn" id="btnResetGpuLut" style="padding:4px 10px;font-size:12px;">重置显卡色彩</button>
+          </div>
+
+          <div class="grid-2 sub-block">
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <div>
+                  <div class="slider-name">显卡实时无级色温</div>
+                  <div class="slider-desc">3600K 极暖 ↔ 6500K 标准 ↔ 9300K 清冷</div>
+                </div>
+                <span class="slider-val" id="txtGpuK">6500K</span>
+              </div>
+              <input type="range" id="sldGpuK" min="3600" max="9300" step="50" value="6500" />
+            </div>
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <div>
+                  <div class="slider-name">显卡伽马明暗通透度</div>
+                  <div class="slider-desc">72% 暗部提亮 ↔ 100% 标准 ↔ 145% 高反差</div>
+                </div>
+                <span class="slider-val" id="txtGpuG">100%</span>
+              </div>
+              <input type="range" id="sldGpuG" min="72" max="145" value="100" />
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-label"><span>便携屏机身 DDC 硬件色温预设</span></div>
+            <div class="grid-3" id="colorGroup">
+              <button class="btn" data-cp="1">sRGB 广色域</button>
+              <button class="btn" data-cp="4">5000K 暖色护眼</button>
+              <button class="btn" data-cp="5">6500K 标准办公</button>
+              <button class="btn" data-cp="6">7500K 清透微冷</button>
+              <button class="btn" data-cp="8">9300K 冷白高透</button>
+              <button class="btn" data-cp="11">自定义 RGB 增益</button>
+            </div>
+          </div>
+
+          <div class="sub-block">
+            <div class="sub-label"><span>画面边缘锐度 (Sharpness 0~4 档)</span></div>
+            <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;" id="sharpGroup">
+              <button class="btn" data-sh="0">0 柔和</button>
+              <button class="btn" data-sh="1">1 轻柔</button>
+              <button class="btn" data-sh="2">2 标准</button>
+              <button class="btn" data-sh="3">3 清晰</button>
+              <button class="btn" data-sh="4">4 锐利</button>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <span class="slider-name" style="color:#ef4444;">R 红色增益</span>
+                <span class="slider-val" id="txtR">50</span>
+              </div>
+              <input type="range" class="r-ch" id="sldR" min="0" max="100" value="50" />
+            </div>
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <span class="slider-name" style="color:#10b981;">G 绿色增益</span>
+                <span class="slider-val" id="txtG">50</span>
+              </div>
+              <input type="range" class="g-ch" id="sldG" min="0" max="100" value="50" />
+            </div>
+            <div class="slider-box" style="margin-bottom:0;">
+              <div class="slider-head">
+                <span class="slider-name" style="color:#3b82f6;">B 蓝色增益</span>
+                <span class="slider-val" id="txtB">50</span>
+              </div>
+              <input type="range" class="b-ch" id="sldB" min="0" max="100" value="50" />
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. Device Hardware & Power -->
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+              <span>信号源切换、防误触锁与硬件复位</span>
+            </div>
+            <span class="card-tag">HARDWARE</span>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <div class="sub-label"><span>视频输入信号源切换</span></div>
+              <div class="grid-3">
+                <button class="btn" onclick="setVcpNow(0x60, 15, '已切换输入源: Type-C 1')">Type-C 1</button>
+                <button class="btn" onclick="setVcpNow(0x60, 16, '已切换输入源: Type-C 2')">Type-C 2</button>
+                <button class="btn" onclick="setVcpNow(0x60, 17, '已切换输入源: Mini-HDMI')">Mini-HDMI</button>
+              </div>
+            </div>
+            <div>
+              <div class="sub-label"><span>机身管理与电源复位</span></div>
+              <div class="grid-2">
+                <button class="btn" id="btnOsdLock">锁定机身按键</button>
+                <button class="btn" onclick="doAction('power_standby', '即将进入息屏待机 (移动鼠标唤醒)')">一键息屏待机</button>
+                <button class="btn" onclick="doAction('reset_lum', '已恢复默认亮度与对比度')">复位亮度对比度</button>
+                <button class="btn" onclick="resetFactory()">恢复出厂设置</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toastEl">已同步</div>
+
+  <script>
+    const VCP = {
+      BRI: 0x10,
+      CON: 0x12,
+      COLOR: 0x14,
+      R: 0x16,
+      G: 0x18,
+      B: 0x1A,
+      INPUT: 0x60,
+      VOL: 0x62,
+      SHARP: 0x87,
+      OSD_LOCK: 0xCA
+    };
+
+    const COLOR_MAP = {
+      1: "sRGB 色域",
+      4: "5000K 暖护眼",
+      5: "6500K 标准",
+      6: "7500K 清透",
+      8: "9300K 冷白",
+      11: "自定义 RGB"
+    };
+
+    let stateCache = null;
+    let draggingId = null;
+    let lanAddress = window.location.origin;
+    const debounceMap = {};
+
+    function toast(msg) {
+      if (!msg) return;
+      const el = document.getElementById("toastEl");
+      el.textContent = "✓ " + msg;
+      el.classList.add("show");
+      clearTimeout(debounceMap.toast);
+      debounceMap.toast = setTimeout(() => el.classList.remove("show"), 2000);
+    }
+
+    async function postJson(url, payload) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data && data.state) render(data.state);
+        return data;
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function setVcpDebounced(code, value) {
+      clearTimeout(debounceMap["v" + code]);
+      debounceMap["v" + code] = setTimeout(() => {
+        postJson("/api/vcp", { code, value: Number(value) });
+      }, 35);
+    }
+
+    function setVcpNow(code, value, msg) {
+      postJson("/api/vcp", { code, value: Number(value) });
+      if (msg) toast(msg);
+    }
+
+    function doAction(type, msg) {
+      postJson("/api/action", { type });
+      if (msg) toast(msg);
+    }
+
+    function resetFactory() {
+      if (confirm("确定要将 thinkplus TX16T 恢复全部出厂默认设置吗？")) {
+        doAction("reset_all", "已发送恢复出厂设置指令");
+      }
+    }
+
+    function bindSlider(id, txtId, fmt, handler) {
+      const el = document.getElementById(id);
+      const txt = document.getElementById(txtId);
+      el.addEventListener("pointerdown", () => { draggingId = id; });
+      window.addEventListener("pointerup", () => {
+        if (draggingId === id) setTimeout(() => { draggingId = null; }, 120);
+      });
+      el.addEventListener("input", () => {
+        const v = Number(el.value);
+        txt.textContent = fmt(v);
+        handler(v);
+        syncPreview();
+      });
+    }
+
+    bindSlider("sldBri", "txtBri", v => v + "%", v => setVcpDebounced(VCP.BRI, v));
+    bindSlider("sldCon", "txtCon", v => v + "%", v => setVcpDebounced(VCP.CON, v));
+    bindSlider("sldHwVol", "txtHwVol", v => v + "%", v => setVcpDebounced(VCP.VOL, v));
+    bindSlider("sldSysVol", "txtSysVol", v => v + "%", v => {
+      clearTimeout(debounceMap.aud);
+      debounceMap.aud = setTimeout(() => postJson("/api/audio", { target: "active", volume: v }), 30);
+    });
+    bindSlider("sldDim", "txtDim", v => v + "%", v => {
+      clearTimeout(debounceMap.dim);
+      debounceMap.dim = setTimeout(() => postJson("/api/overlay", { dimmer: v }), 25);
+    });
+    bindSlider("sldWarm", "txtWarm", v => v + "%", v => {
+      clearTimeout(debounceMap.warm);
+      debounceMap.warm = setTimeout(() => postJson("/api/overlay", { warm: v }), 25);
+    });
+    bindSlider("sldGpuK", "txtGpuK", v => v + "K", v => {
+      clearTimeout(debounceMap.gpuk);
+      debounceMap.gpuk = setTimeout(() => postJson("/api/gamma", { colorTempK: v }), 25);
+    });
+    bindSlider("sldGpuG", "txtGpuG", v => v + "%", v => {
+      clearTimeout(debounceMap.gpug);
+      debounceMap.gpug = setTimeout(() => postJson("/api/gamma", { gamma: v }), 25);
+    });
+
+    document.getElementById("btnResetGpuLut").addEventListener("click", () => {
+      postJson("/api/gamma", { reset: true });
+      toast("已重置显卡色温 (6500K) 与伽马 (100%)");
+    });
+
+    bindSlider("sldR", "txtR", v => String(v), v => setVcpDebounced(VCP.R, v));
+    bindSlider("sldG", "txtG", v => String(v), v => setVcpDebounced(VCP.G, v));
+    bindSlider("sldB", "txtB", v => String(v), v => setVcpDebounced(VCP.B, v));
+
+    document.querySelectorAll(".quick-steps .step-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const v = Number(chip.dataset.v);
+        document.getElementById("sldBri").value = v;
+        document.getElementById("txtBri").textContent = v + "%";
+        setVcpNow(VCP.BRI, v, "亮度已设为 " + v + "%");
+        syncPreview();
+      });
+    });
+
+    // Theme toggle
+    document.getElementById("btnTheme").addEventListener("click", () => {
+      const nextDark = !document.body.classList.contains("dark");
+      document.body.classList.toggle("dark", nextDark);
+      postJson("/api/settings", { darkTheme: nextDark });
+    });
+
+    document.getElementById("btnSync").addEventListener("click", () => {
+      doAction("refresh", "已从硬件重新读取最新状态");
+    });
+
+    document.getElementById("monitorPicker").addEventListener("change", e => {
+      postJson("/api/action", { type: "select_monitor", value: e.target.value });
+    });
+
+    document.getElementById("resSelect").addEventListener("change", async e => {
+      const parts = e.target.value.split("x");
+      if (parts.length === 2) {
+        const resp = await postJson("/api/display", { width: Number(parts[0]), height: Number(parts[1]) });
+        if (resp && resp.message) toast(resp.message);
+      }
+    });
+
+    document.querySelectorAll("#orientGroup .btn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const orient = Number(btn.dataset.orient);
+        const resp = await postJson("/api/display", { orientation: orient });
+        if (resp && resp.message) toast(resp.message);
+      });
+    });
+
+    document.querySelectorAll("#colorGroup .btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const cp = Number(btn.dataset.cp);
+        setVcpNow(VCP.COLOR, cp, "已切换色温: " + (COLOR_MAP[cp] || cp));
+      });
+    });
+
+    document.querySelectorAll("#sharpGroup .btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const sh = Number(btn.dataset.sh);
+        setVcpNow(VCP.SHARP, sh, "画面锐度已设为 " + sh + " / 4");
+      });
+    });
+
+    document.getElementById("audioDevicePicker").addEventListener("change", e => {
+      postJson("/api/audio", { selectDevice: e.target.value });
+      toast("已切换受控音频设备");
+    });
+
+    document.getElementById("btnMute").addEventListener("click", () => {
+      postJson("/api/audio", { target: "active", toggleMute: true });
+    });
+
+    document.getElementById("btnOsdLock").addEventListener("click", () => {
+      const locked = stateCache && stateCache.activeMonitor && stateCache.activeMonitor.osdLock === 2;
+      const next = locked ? 1 : 2;
+      setVcpNow(VCP.OSD_LOCK, next, next === 2 ? "已锁定便携屏物理按键" : "已解锁便携屏物理按键");
+    });
+
+    document.getElementById("btnAddPreset").addEventListener("click", async () => {
+      const inp = document.getElementById("presetNameInput");
+      const name = inp.value.trim();
+      if (!name) {
+        toast("请先输入预设名称");
+        inp.focus();
+        return;
+      }
+      await postJson("/api/preset", { action: "save", name });
+      inp.value = "";
+      toast("已保存预设: " + name);
+    });
+
+    document.getElementById("btnTogglePin").addEventListener("click", () => {
+      const next = !(stateCache && stateCache.windowPinned);
+      postJson("/api/settings", { windowPinned: next });
+      toast(next ? "桌面面板已置顶固定" : "桌面面板已取消置顶");
+    });
+
+    document.getElementById("btnToggleHotkeys").addEventListener("click", () => {
+      const next = !(stateCache && stateCache.hotkeysEnabled);
+      postJson("/api/settings", { hotkeysEnabled: next });
+      toast(next ? "已开启全局快捷键" : "已关闭全局快捷键");
+    });
+
+    document.getElementById("btnToggleAutoStart").addEventListener("click", () => {
+      const next = !(stateCache && stateCache.autoStart);
+      postJson("/api/settings", { autoStart: next });
+      toast(next ? "已开启随系统自启" : "已关闭开机自启");
+    });
+
+    document.getElementById("copyLanBox").addEventListener("click", () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(lanAddress);
+      }
+      toast("已复制手机遥控地址: " + lanAddress);
+    });
+
+    function updateSliderSafe(id, txtId, val, max, text) {
+      const el = document.getElementById(id);
+      if (max !== undefined && max > 0) el.max = max;
+      if (draggingId !== id) {
+        el.value = val;
+        document.getElementById(txtId).textContent = text;
+      }
+    }
+
+    function syncPreview() {
+      const bri = Number(document.getElementById("sldBri").value);
+      const con = Number(document.getElementById("sldCon").value);
+      const hw = Number(document.getElementById("sldHwVol").value);
+      const warm = Number(document.getElementById("sldWarm").value);
+      const dim = Number(document.getElementById("sldDim").value);
+      const mon = stateCache && stateCache.activeMonitor;
+      const cp = mon ? mon.colorPreset : 5;
+
+      document.getElementById("visBri").textContent = bri + "%";
+      document.getElementById("visSub").textContent = `对比度 ${con}% · 功放 ${hw}%`;
+      document.getElementById("visColor").textContent = COLOR_MAP[cp] || "标准";
+
+      const glass = document.getElementById("visGlass");
+      const tint = document.getElementById("visTint");
+      const lum = Math.max(0.35, 0.55 + (bri / 100) * 0.58 - (dim / 100) * 0.35);
+      glass.style.filter = `brightness(${lum.toFixed(2)})`;
+
+      if (warm > 0 || cp === 4) {
+        tint.style.background = `rgba(255, 148, 46, ${Math.min(0.38, 0.14 + warm / 200)})`;
+      } else if (cp === 8) {
+        tint.style.background = "rgba(147, 197, 253, 0.18)";
+      } else {
+        tint.style.background = "transparent";
+      }
+    }
+
+    let lastHzKey = "";
+    let lastDpiKey = "";
+    let lastResKey = "";
+
+    function render(state) {
+      if (!state) return;
+      stateCache = state;
+
+      document.body.classList.toggle("dark", !!state.darkTheme);
+      document.getElementById("lblTheme").textContent = state.darkTheme ? "亮色模式" : "深色模式";
+
+      const monPicker = document.getElementById("monitorPicker");
+      if (state.monitors) {
+        const html = state.monitors.map(m =>
+          `<option value="${m.id}" ${m.id === state.activeMonitorId ? "selected" : ""}>${m.modelName} (${m.width}×${m.height})</option>`
+        ).join("");
+        if (monPicker.innerHTML !== html) monPicker.innerHTML = html;
+      }
+
+      const mon = state.activeMonitor;
+      if (mon) {
+        document.getElementById("hdrName").textContent = mon.modelName + " 控制中心";
+        document.getElementById("hdrMeta").textContent = `${mon.width}×${mon.height} @${mon.refreshRate}Hz · 缩放 ${mon.dpiScale}% · ${mon.ddcSupported ? "DDC/CI 在线" : "系统级"}`;
+        document.getElementById("visHz").textContent = mon.refreshRate + "Hz";
+        document.getElementById("visRes").textContent = mon.width + "×" + mon.height;
+        document.getElementById("visDpi").textContent = "缩放 " + mon.dpiScale + "%";
+        document.getElementById("specHwId").textContent = mon.hardwareId || "TX16T";
+
+        const isPortrait = (mon.orientation === 1 || mon.orientation === 3 || mon.height > mon.width);
+        document.getElementById("visBezel").classList.toggle("portrait", isPortrait);
+        document.getElementById("tagAspect").textContent = isPortrait ? "10:16 竖屏" : "16:10 横屏";
+
+        const locked = mon.osdLock === 2;
+        document.getElementById("specOsd").textContent = locked ? "已锁定" : "已解锁";
+        const lockBtn = document.getElementById("btnOsdLock");
+        lockBtn.textContent = locked ? "解锁机身按键" : "锁定机身按键";
+        lockBtn.classList.toggle("active", locked);
+
+        // Refresh rate pills
+        if (mon.availableRefreshRates) {
+          const hzKey = mon.availableRefreshRates.join(",") + ":" + mon.refreshRate;
+          if (hzKey !== lastHzKey) {
+            lastHzKey = hzKey;
+            const hzBox = document.getElementById("hzPills");
+            hzBox.innerHTML = mon.availableRefreshRates.map(hz =>
+              `<button class="btn ${hz === mon.refreshRate ? "active" : ""}" data-hz="${hz}">${hz} Hz${hz >= 120 ? " · 高刷" : ""}</button>`
+            ).join("");
+            hzBox.querySelectorAll("button").forEach(b => {
+              b.addEventListener("click", async () => {
+                const resp = await postJson("/api/display", { refreshRate: Number(b.dataset.hz) });
+                if (resp && resp.message) toast(resp.message);
+              });
+            });
+          }
+        }
+
+        // Resolution dropdown
+        if (mon.availableResolutions) {
+          const resKey = mon.availableResolutions.map(r => r.width + "x" + r.height).join("|");
+          const resSel = document.getElementById("resSelect");
+          if (resKey !== lastResKey) {
+            lastResKey = resKey;
+            resSel.innerHTML = mon.availableResolutions.map(r =>
+              `<option value="${r.width}x${r.height}">${r.label}</option>`
+            ).join("");
+          }
+          resSel.value = mon.width + "x" + mon.height;
+        }
+
+        // DPI Scale pills
+        if (mon.availableDpiScales) {
+          const dpiKey = mon.availableDpiScales.join(",") + ":" + mon.dpiScale;
+          if (dpiKey !== lastDpiKey) {
+            lastDpiKey = dpiKey;
+            const dpiBox = document.getElementById("dpiPills");
+            dpiBox.innerHTML = mon.availableDpiScales.map(sc =>
+              `<button class="btn ${sc === mon.dpiScale ? "active" : ""}" data-dpi="${sc}">${sc}%</button>`
+            ).join("");
+            dpiBox.querySelectorAll("button").forEach(b => {
+              b.addEventListener("click", async () => {
+                const resp = await postJson("/api/display", { dpiScale: Number(b.dataset.dpi) });
+                if (resp && resp.message) toast(resp.message);
+              });
+            });
+          }
+        }
+
+        document.querySelectorAll("#orientGroup .btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.orient) === mon.orientation);
+        });
+        document.querySelectorAll("#colorGroup .btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.cp) === mon.colorPreset);
+        });
+        document.querySelectorAll("#sharpGroup .btn").forEach(b => {
+          b.classList.toggle("active", Number(b.dataset.sh) === mon.sharpness);
+        });
+
+        updateSliderSafe("sldBri", "txtBri", mon.brightness, mon.brightnessMax, mon.brightness + "%");
+        updateSliderSafe("sldCon", "txtCon", mon.contrast, mon.contrastMax, mon.contrast + "%");
+        updateSliderSafe("sldHwVol", "txtHwVol", mon.speakerVolume, mon.speakerVolumeMax, mon.speakerVolume + "%");
+        updateSliderSafe("sldR", "txtR", mon.redGain, 100, String(mon.redGain));
+        updateSliderSafe("sldG", "txtG", mon.greenGain, 100, String(mon.greenGain));
+        updateSliderSafe("sldB", "txtB", mon.blueGain, 100, String(mon.blueGain));
+      }
+
+      updateSliderSafe("sldDim", "txtDim", state.softwareDimmer || 0, 75, (state.softwareDimmer || 0) + "%");
+      updateSliderSafe("sldWarm", "txtWarm", state.warmFilter || 0, 60, (state.warmFilter || 0) + "%");
+      updateSliderSafe("sldGpuK", "txtGpuK", state.gpuColorTempK || 6500, 9300, (state.gpuColorTempK || 6500) + "K");
+      updateSliderSafe("sldGpuG", "txtGpuG", state.gpuGamma || 100, 145, (state.gpuGamma || 100) + "%");
+
+      // Audio
+      const aud = state.activeAudio || state.tx16tAudio || state.defaultAudio;
+      if (state.audioEndpoints) {
+        const audSel = document.getElementById("audioDevicePicker");
+        const audHtml = state.audioEndpoints.map(a =>
+          `<option value="${a.id}" ${aud && a.id === aud.id ? "selected" : ""}>${a.name}${a.isDefault ? " (默认)" : ""}</option>`
+        ).join("");
+        if (audSel.innerHTML !== audHtml) audSel.innerHTML = audHtml;
+      }
+      if (aud) {
+        updateSliderSafe("sldSysVol", "txtSysVol", aud.volume, 100, aud.volume + "%");
+        const mb = document.getElementById("btnMute");
+        mb.textContent = aud.muted ? "已静音 (点击恢复)" : "静音";
+        mb.classList.toggle("active", !!aud.muted);
+      }
+
+      // Presets
+      if (state.presets) {
+        const pBox = document.getElementById("presetContainer");
+        pBox.innerHTML = state.presets.map(p => `
+          <div class="preset-item ${state.activePresetId === p.id ? "active" : ""}" data-pid="${p.id}">
+            <div class="preset-top">
+              <span>${esc(p.name)}</span>
+              ${!p.builtIn ? `<button class="del-x" data-del="${p.id}">✕</button>` : ""}
+            </div>
+            <div class="preset-sub">${esc(p.subtitle || "")}</div>
+          </div>
+        `).join("");
+
+        pBox.querySelectorAll(".preset-item").forEach(el => {
+          el.addEventListener("click", e => {
+            if (e.target.dataset && e.target.dataset.del) {
+              e.stopPropagation();
+              postJson("/api/preset", { action: "delete", id: e.target.dataset.del });
+              toast("已删除预设");
+              return;
+            }
+            postJson("/api/preset", { action: "apply", id: el.dataset.pid });
+            toast("已切换情景模式");
+          });
+        });
+      }
+
+      // Toggles
+      const pinBtn = document.getElementById("btnTogglePin");
+      pinBtn.textContent = state.windowPinned ? "已置顶" : "未置顶";
+      pinBtn.classList.toggle("active", !!state.windowPinned);
+
+      const hkBtn = document.getElementById("btnToggleHotkeys");
+      hkBtn.textContent = state.hotkeysEnabled ? "已开启" : "已关闭";
+      hkBtn.classList.toggle("active", !!state.hotkeysEnabled);
+
+      const asBtn = document.getElementById("btnToggleAutoStart");
+      asBtn.textContent = state.autoStart ? "已开启" : "已关闭";
+      asBtn.classList.toggle("active", !!state.autoStart);
+
+      if (state.localWebUrl) {
+        document.getElementById("specLocalUrl").textContent = state.localWebUrl.replace("http://", "");
+      }
+      if (state.webUrls && state.webUrls.length > 0) {
+        const lan = state.webUrls.find(u => !u.includes("127.0.0.1") && !u.includes("localhost")) || state.localWebUrl;
+        lanAddress = lan;
+        document.getElementById("specLanUrl").textContent = lan.replace("http://", "");
+      }
+
+      syncPreview();
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function connectSse() {
+      const badge = document.getElementById("connBadge");
+      const es = new EventSource("/api/events");
+      es.onopen = () => { badge.textContent = "● 实时同步中"; };
+      es.onmessage = ev => {
+        try { render(JSON.parse(ev.data)); } catch (e) {}
+      };
+      es.onerror = () => { badge.textContent = "○ 重连中..."; };
+    }
+
+    fetch("/api/state").then(r => r.json()).then(render).catch(() => {});
+    connectSse();
+  </script>
+</body>
+</html>
