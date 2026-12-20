@@ -540,6 +540,8 @@ namespace ThinkTX16TControl
         private readonly Timer _idleTimer;
         private uint _lastTriggeredInputTick = 0;
         private volatile bool _isSessionLocked = false;
+        private volatile bool _displayStandbyActive = false;
+        private uint _standbyInputTick = 0;
 
         private List<AudioEndpointSnapshot> _cachedAudio = new List<AudioEndpointSnapshot>();
         private DateTime _lastAudioRefresh = DateTime.MinValue;
@@ -563,7 +565,7 @@ namespace ThinkTX16TControl
             RefreshTouchState();
 
             try { SystemEvents.SessionSwitch += OnSessionSwitch; } catch { }
-            _idleTimer = new Timer(IdleTimerTick, null, 2000, 1000);
+            _idleTimer = new Timer(IdleTimerTick, null, 2000, 500);
 
             _workerThread = new Thread(VcpWorkerLoop)
             {
@@ -2215,8 +2217,27 @@ namespace ThinkTX16TControl
             _monitors.Clear();
         }
 
+        private static uint GetLastInputTick()
+        {
+            var lii = new LASTINPUTINFO();
+            lii.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+            return GetLastInputInfo(ref lii) ? lii.dwTime : 0u;
+        }
+
         private void SendDisplayStandbyNow()
         {
+            // Use standard Win32 DPMS monitor off only; avoid VCP 0xD6=4 on TX16T/RTK
+            // which puts the panel into soft power-off and can ignore mouse/keyboard wake.
+            _standbyInputTick = GetLastInputTick();
+            _displayStandbyActive = true;
+            try { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); } catch { }
+        }
+
+        private void WakeDisplayNow()
+        {
+            _displayStandbyActive = false;
+            try { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)(-1)); } catch { }
+
             IntPtr handle = IntPtr.Zero;
             lock (_lock)
             {
@@ -2225,9 +2246,8 @@ namespace ThinkTX16TControl
             }
             if (handle != IntPtr.Zero)
             {
-                try { SetVCPFeature(handle, VCP_POWER_MODE, 4); } catch { }
+                try { SetVCPFeature(handle, VCP_POWER_MODE, 1); } catch { }
             }
-            try { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); } catch { }
         }
 
         private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -2255,6 +2275,10 @@ namespace ThinkTX16TControl
             {
                 _isSessionLocked = false;
                 _lastTriggeredInputTick = 0;
+                if (_displayStandbyActive)
+                {
+                    WakeDisplayNow();
+                }
             }
         }
 
@@ -2303,6 +2327,12 @@ namespace ThinkTX16TControl
         {
             if (_disposed) return;
 
+            uint curTick = GetLastInputTick();
+            if (_displayStandbyActive && curTick != 0 && curTick != _standbyInputTick)
+            {
+                WakeDisplayNow();
+            }
+
             int idleMin;
             bool skipFs;
             lock (_lock)
@@ -2310,21 +2340,17 @@ namespace ThinkTX16TControl
                 idleMin = _config.idleSleepMinutes;
                 skipFs = _config.idleSkipFullscreen;
             }
-            if (idleMin <= 0) return;
+            if (idleMin <= 0 || curTick == 0) return;
+            if (curTick == _lastTriggeredInputTick) return;
 
-            var lii = new LASTINPUTINFO();
-            lii.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
-            if (!GetLastInputInfo(ref lii)) return;
-            if (lii.dwTime == _lastTriggeredInputTick) return;
-
-            uint elapsedMs = unchecked((uint)Environment.TickCount - lii.dwTime);
+            uint elapsedMs = unchecked((uint)Environment.TickCount - curTick);
             if (elapsedMs >= (uint)idleMin * 60000u)
             {
                 if (skipFs && !_isSessionLocked && IsForegroundFullscreen())
                 {
                     return;
                 }
-                _lastTriggeredInputTick = lii.dwTime;
+                _lastTriggeredInputTick = curTick;
                 SendDisplayStandbyNow();
             }
         }
