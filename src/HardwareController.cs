@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -95,6 +97,13 @@ namespace ThinkTX16TControl
         public bool allowLan { get; set; }
         public bool darkTheme { get; set; }
         public bool windowPinned { get; set; }
+        public int idleSleepMinutes { get; set; }
+        public bool sleepOnLock { get; set; }
+        public bool idleSkipFullscreen { get; set; }
+        public bool touchSupported { get; set; }
+        public bool touchEnabled { get; set; }
+        public string touchDeviceId { get; set; }
+        public string touchDeviceName { get; set; }
         public int webPort { get; set; }
         public string localWebUrl { get; set; }
         public List<string> webUrls { get; set; }
@@ -459,10 +468,87 @@ namespace ThinkTX16TControl
         private volatile bool _disposed;
         private readonly Thread _workerThread;
 
+        private static readonly Guid GUID_DEVCLASS_HIDCLASS = new Guid("745a17a0-74d3-11d0-b6fe-00a0c90f57da");
+        private const uint DIGCF_PRESENT = 0x00000002;
+        private const uint SPDRP_DEVICEDESC = 0x00000000;
+        private const uint SPDRP_HARDWAREID = 0x00000001;
+        private const uint SPDRP_FRIENDLYNAME = 0x0000000C;
+        private const uint DN_HAS_PROBLEM = 0x00000400;
+        private const uint CM_PROB_DISABLED = 22;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SP_DEVINFO_DATA
+        {
+            public int cbSize;
+            public Guid ClassGuid;
+            public uint DevInst;
+            public IntPtr Reserved;
+        }
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr SetupDiGetClassDevs(ref Guid classGuid, string enumerator, IntPtr hwndParent, uint flags);
+
+        [DllImport("setupapi.dll", SetLastError = true)]
+        private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetupDiGetDeviceRegistryProperty(
+            IntPtr deviceInfoSet,
+            ref SP_DEVINFO_DATA deviceInfoData,
+            uint property,
+            out uint propertyRegDataType,
+            byte[] propertyBuffer,
+            uint propertyBufferSize,
+            out uint requiredSize);
+
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetupDiGetDeviceInstanceId(
+            IntPtr deviceInfoSet,
+            ref SP_DEVINFO_DATA deviceInfoData,
+            StringBuilder deviceInstanceId,
+            int deviceInstanceIdSize,
+            out int requiredSize);
+
+        [DllImport("setupapi.dll", SetLastError = true)]
+        private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
+
+        [DllImport("cfgmgr32.dll")]
+        private static extern uint CM_Get_DevNode_Status(out uint status, out uint problemNumber, uint devInst, uint ulFlags);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LASTINPUTINFO
+        {
+            public uint cbSize;
+            public uint dwTime;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+        private readonly Timer _idleTimer;
+        private uint _lastTriggeredInputTick = 0;
+        private volatile bool _isSessionLocked = false;
+
         private List<AudioEndpointSnapshot> _cachedAudio = new List<AudioEndpointSnapshot>();
         private DateTime _lastAudioRefresh = DateTime.MinValue;
         private List<string> _webUrls = new List<string>();
         private int _actualWebPort;
+        private bool _touchSupported;
+        private bool _touchEnabled;
+        private string _touchDeviceId = "";
+        private string _touchDeviceName = "";
 
         public event Action<SystemStateSnapshot> StateChanged;
 
@@ -474,6 +560,10 @@ namespace ThinkTX16TControl
 
             RefreshMonitorsInternal();
             RefreshAudioCache();
+            RefreshTouchState();
+
+            try { SystemEvents.SessionSwitch += OnSessionSwitch; } catch { }
+            _idleTimer = new Timer(IdleTimerTick, null, 2000, 1000);
 
             _workerThread = new Thread(VcpWorkerLoop)
             {
@@ -518,6 +608,7 @@ namespace ThinkTX16TControl
                     if (delayMs > 0) Thread.Sleep(delayMs);
                     RefreshMonitorsInternal();
                     RefreshAudioCache();
+                    RefreshTouchState();
                     NotifyStateChanged();
                 }
                 finally
@@ -1396,18 +1487,7 @@ namespace ThinkTX16TControl
                 {
                     // Delay 500ms so mouse button release doesn't immediately wake the display
                     Thread.Sleep(500);
-                    IntPtr handle = IntPtr.Zero;
-                    lock (_lock)
-                    {
-                        var mon = _monitors.FirstOrDefault(m => m.Snapshot.id == _activeMonitorId);
-                        if (mon != null) handle = mon.PhysicalHandle;
-                    }
-                    if (handle != IntPtr.Zero)
-                    {
-                        try { SetVCPFeature(handle, VCP_POWER_MODE, 4); } catch { }
-                    }
-                    // Also send standard Win32 SC_MONITORPOWER standby
-                    try { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); } catch { }
+                    SendDisplayStandbyNow();
                 });
                 return;
             }
@@ -1746,7 +1826,15 @@ namespace ThinkTX16TControl
         }
         #endregion
 
-        public void UpdateSettings(bool? autoStart, bool? hotkeysEnabled, bool? allowLan, bool? darkTheme = null, bool? windowPinned = null)
+        public void UpdateSettings(
+            bool? autoStart,
+            bool? hotkeysEnabled,
+            bool? allowLan,
+            bool? darkTheme = null,
+            bool? windowPinned = null,
+            int? idleSleepMinutes = null,
+            bool? sleepOnLock = null,
+            bool? idleSkipFullscreen = null)
         {
             lock (_lock)
             {
@@ -1755,6 +1843,13 @@ namespace ThinkTX16TControl
                 if (allowLan.HasValue) _config.allowLan = allowLan.Value;
                 if (darkTheme.HasValue) _config.darkTheme = darkTheme.Value;
                 if (windowPinned.HasValue) _config.windowPinned = windowPinned.Value;
+                if (idleSleepMinutes.HasValue)
+                {
+                    _config.idleSleepMinutes = Clamp(idleSleepMinutes.Value, 0, 240);
+                    _lastTriggeredInputTick = 0;
+                }
+                if (sleepOnLock.HasValue) _config.sleepOnLock = sleepOnLock.Value;
+                if (idleSkipFullscreen.HasValue) _config.idleSkipFullscreen = idleSkipFullscreen.Value;
                 _config.Save();
             }
             NotifyStateChanged();
@@ -1797,12 +1892,231 @@ namespace ThinkTX16TControl
                     allowLan = _config.allowLan,
                     darkTheme = _config.darkTheme,
                     windowPinned = _config.windowPinned,
+                    idleSleepMinutes = _config.idleSleepMinutes,
+                    sleepOnLock = _config.sleepOnLock,
+                    idleSkipFullscreen = _config.idleSkipFullscreen,
+                    touchSupported = _touchSupported,
+                    touchEnabled = _touchEnabled,
+                    touchDeviceId = _touchDeviceId,
+                    touchDeviceName = _touchDeviceName,
                     webPort = _actualWebPort,
                     localWebUrl = "http://127.0.0.1:" + _actualWebPort,
                     webUrls = _webUrls.ToList(),
                     timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 };
             }
+        }
+
+        private static string ReadDeviceStringProperty(IntPtr devInfoSet, ref SP_DEVINFO_DATA devInfoData, uint property)
+        {
+            uint regType, requiredSize;
+            byte[] buffer = new byte[1024];
+            if (!SetupDiGetDeviceRegistryProperty(devInfoSet, ref devInfoData, property, out regType, buffer, (uint)buffer.Length, out requiredSize))
+            {
+                if (requiredSize > 0 && requiredSize <= 65536)
+                {
+                    buffer = new byte[requiredSize];
+                    if (!SetupDiGetDeviceRegistryProperty(devInfoSet, ref devInfoData, property, out regType, buffer, (uint)buffer.Length, out requiredSize))
+                    {
+                        return "";
+                    }
+                }
+                else
+                {
+                    return "";
+                }
+            }
+            if (requiredSize == 0) return "";
+            int len = (int)Math.Min(requiredSize, (uint)buffer.Length);
+            return Encoding.Unicode.GetString(buffer, 0, len).TrimEnd('\0');
+        }
+
+        public void RefreshTouchState()
+        {
+            bool found = false;
+            bool bestEnabled = false;
+            string bestId = "";
+            string bestName = "";
+            int bestPriority = -1;
+
+            Guid hidGuid = GUID_DEVCLASS_HIDCLASS;
+            IntPtr devInfoSet = SetupDiGetClassDevs(ref hidGuid, null, IntPtr.Zero, DIGCF_PRESENT);
+            if (devInfoSet != IntPtr.Zero && devInfoSet != new IntPtr(-1))
+            {
+                try
+                {
+                    uint index = 0;
+                    var devData = new SP_DEVINFO_DATA();
+                    devData.cbSize = Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+
+                    while (SetupDiEnumDeviceInfo(devInfoSet, index++, ref devData))
+                    {
+                        string hwIdsRaw = ReadDeviceStringProperty(devInfoSet, ref devData, SPDRP_HARDWAREID);
+                        if (string.IsNullOrEmpty(hwIdsRaw) || hwIdsRaw.IndexOf("UP:000D_U:0004", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            continue;
+                        }
+
+                        var idSb = new StringBuilder(512);
+                        int reqChars;
+                        if (!SetupDiGetDeviceInstanceId(devInfoSet, ref devData, idSb, idSb.Capacity, out reqChars))
+                        {
+                            continue;
+                        }
+
+                        string instanceId = idSb.ToString();
+                        string friendly = ReadDeviceStringProperty(devInfoSet, ref devData, SPDRP_FRIENDLYNAME).Replace("\0", " ").Trim();
+                        string desc = ReadDeviceStringProperty(devInfoSet, ref devData, SPDRP_DEVICEDESC).Replace("\0", " ").Trim();
+                        string name = !string.IsNullOrEmpty(friendly) ? friendly : (!string.IsNullOrEmpty(desc) ? desc : "HID Touch Screen");
+
+                        uint status, problem;
+                        bool enabled = true;
+                        if (CM_Get_DevNode_Status(out status, out problem, devData.DevInst, 0) == 0)
+                        {
+                            enabled = !((status & DN_HAS_PROBLEM) != 0 && problem == CM_PROB_DISABLED);
+                        }
+
+                        int priority = 1;
+                        if (instanceId.IndexOf("VID_0457", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            priority = 3;
+                        }
+                        else if (instanceId.StartsWith(@"HID\VID_", StringComparison.OrdinalIgnoreCase))
+                        {
+                            priority = 2;
+                        }
+
+                        if (priority > bestPriority)
+                        {
+                            found = true;
+                            bestPriority = priority;
+                            bestId = instanceId;
+                            bestName = name;
+                            bestEnabled = enabled;
+                        }
+                    }
+                }
+                finally
+                {
+                    SetupDiDestroyDeviceInfoList(devInfoSet);
+                }
+            }
+
+            lock (_lock)
+            {
+                _touchSupported = found;
+                _touchEnabled = bestEnabled;
+                _touchDeviceId = bestId;
+                _touchDeviceName = bestName;
+            }
+        }
+
+        private static bool IsRunningAsAdministrator()
+        {
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                {
+                    var principal = new WindowsPrincipal(identity);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public bool SetTouchEnabled(bool enabled, out string message)
+        {
+            RefreshTouchState();
+
+            bool supported, curEnabled;
+            string deviceId;
+            lock (_lock)
+            {
+                supported = _touchSupported;
+                curEnabled = _touchEnabled;
+                deviceId = _touchDeviceId;
+            }
+
+            if (!supported || string.IsNullOrEmpty(deviceId))
+            {
+                message = "未检测到可控制的触控屏 HID 设备";
+                return false;
+            }
+
+            if (curEnabled == enabled)
+            {
+                message = enabled ? "屏幕触控已处于开启状态" : "屏幕触控已处于关闭状态";
+                return true;
+            }
+
+            bool isAdmin = IsRunningAsAdministrator();
+            string args = (enabled ? "/enable-device" : "/disable-device") + " \"" + deviceId + "\"";
+
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "pnputil.exe",
+                    Arguments = args,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+
+                if (isAdmin)
+                {
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                }
+                else
+                {
+                    psi.UseShellExecute = true;
+                    psi.Verb = "runas";
+                }
+
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc != null)
+                    {
+                        proc.WaitForExit(10000);
+                    }
+                }
+            }
+            catch (Win32Exception ex)
+            {
+                if (ex.NativeErrorCode == 1223)
+                {
+                    message = "已取消管理员授权，触控状态未变更";
+                    return false;
+                }
+                message = "切换触控失败: " + ex.Message;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                message = "切换触控失败: " + ex.Message;
+                return false;
+            }
+
+            Thread.Sleep(250);
+            RefreshTouchState();
+            NotifyStateChanged();
+
+            bool finalEnabled;
+            lock (_lock)
+            {
+                finalEnabled = _touchEnabled;
+            }
+
+            if (finalEnabled == enabled)
+            {
+                message = enabled ? "已开启屏幕触控" : "已关闭屏幕触控 (防误触)";
+                return true;
+            }
+
+            message = "触控状态切换未生效，请确认已允许管理员权限";
+            return false;
         }
 
         private void NotifyStateChanged()
@@ -1901,9 +2215,125 @@ namespace ThinkTX16TControl
             _monitors.Clear();
         }
 
+        private void SendDisplayStandbyNow()
+        {
+            IntPtr handle = IntPtr.Zero;
+            lock (_lock)
+            {
+                var mon = _monitors.FirstOrDefault(m => m.Snapshot.id == _activeMonitorId);
+                if (mon != null) handle = mon.PhysicalHandle;
+            }
+            if (handle != IntPtr.Zero)
+            {
+                try { SetVCPFeature(handle, VCP_POWER_MODE, 4); } catch { }
+            }
+            try { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); } catch { }
+        }
+
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock)
+            {
+                _isSessionLocked = true;
+                bool shouldSleep;
+                lock (_lock) { shouldSleep = _config.sleepOnLock; }
+                if (shouldSleep)
+                {
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        Thread.Sleep(5000);
+                        bool stillEnabled;
+                        lock (_lock) { stillEnabled = _config.sleepOnLock; }
+                        if (_isSessionLocked && stillEnabled && !_disposed)
+                        {
+                            SendDisplayStandbyNow();
+                        }
+                    });
+                }
+            }
+            else if (e.Reason == SessionSwitchReason.SessionUnlock)
+            {
+                _isSessionLocked = false;
+                _lastTriggeredInputTick = 0;
+            }
+        }
+
+        private static bool IsForegroundFullscreen()
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+
+                var cls = new StringBuilder(128);
+                if (GetClassName(fg, cls, cls.Capacity) > 0)
+                {
+                    string c = cls.ToString();
+                    if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd")
+                    {
+                        return false;
+                    }
+                }
+
+                RECT wr;
+                if (!GetWindowRect(fg, out wr)) return false;
+                IntPtr hMon = MonitorFromWindow(fg, 2);
+                if (hMon == IntPtr.Zero) return false;
+
+                var mi = new MONITORINFOEX();
+                mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
+                if (!GetMonitorInfo(hMon, ref mi)) return false;
+
+                int mw = mi.rcMonitor.right - mi.rcMonitor.left;
+                int mh = mi.rcMonitor.bottom - mi.rcMonitor.top;
+                if (mw < 640 || mh < 480) return false;
+
+                return wr.left <= mi.rcMonitor.left + 2 &&
+                       wr.top <= mi.rcMonitor.top + 2 &&
+                       wr.right >= mi.rcMonitor.right - 2 &&
+                       wr.bottom >= mi.rcMonitor.bottom - 2;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void IdleTimerTick(object state)
+        {
+            if (_disposed) return;
+
+            int idleMin;
+            bool skipFs;
+            lock (_lock)
+            {
+                idleMin = _config.idleSleepMinutes;
+                skipFs = _config.idleSkipFullscreen;
+            }
+            if (idleMin <= 0) return;
+
+            var lii = new LASTINPUTINFO();
+            lii.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+            if (!GetLastInputInfo(ref lii)) return;
+            if (lii.dwTime == _lastTriggeredInputTick) return;
+
+            uint elapsedMs = unchecked((uint)Environment.TickCount - lii.dwTime);
+            if (elapsedMs >= (uint)idleMin * 60000u)
+            {
+                if (skipFs && !_isSessionLocked && IsForegroundFullscreen())
+                {
+                    return;
+                }
+                _lastTriggeredInputTick = lii.dwTime;
+                SendDisplayStandbyNow();
+            }
+        }
+
         public void Dispose()
         {
             _disposed = true;
+            try { SystemEvents.SessionSwitch -= OnSessionSwitch; } catch { }
+            try { if (_idleTimer != null) _idleTimer.Dispose(); } catch { }
             _queueSignal.Set();
             lock (_lock)
             {

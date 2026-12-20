@@ -28,6 +28,9 @@ namespace ThinkTX16TControl
         public bool hotkeysEnabled { get; set; }
         public bool darkTheme { get; set; }
         public bool windowPinned { get; set; }
+        public int idleSleepMinutes { get; set; }
+        public bool sleepOnLock { get; set; }
+        public bool idleSkipFullscreen { get; set; }
         public string preferredMonitorId { get; set; }
         public string preferredAudioId { get; set; }
         public string activePresetId { get; set; }
@@ -48,6 +51,9 @@ namespace ThinkTX16TControl
             hotkeysEnabled = true;
             darkTheme = false; // Default to clean, crisp modern Studio Light theme; 1-click toggleable
             windowPinned = false;
+            idleSleepMinutes = 0;
+            sleepOnLock = true;
+            idleSkipFullscreen = true;
             preferredMonitorId = "";
             preferredAudioId = "";
             activePresetId = "";
@@ -135,6 +141,10 @@ namespace ThinkTX16TControl
                         if (cfg.webPort <= 0 || cfg.webPort > 65535)
                         {
                             cfg.webPort = 16160;
+                        }
+                        if (cfg.idleSleepMinutes < 0 || cfg.idleSleepMinutes > 240)
+                        {
+                            cfg.idleSleepMinutes = 0;
                         }
                         return cfg;
                     }

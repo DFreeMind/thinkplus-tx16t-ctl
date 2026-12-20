@@ -87,7 +87,7 @@ namespace ThinkTX16TControl
             string first = args[0].ToLowerInvariant();
             return first == "--status" || first == "--brightness" || first == "--contrast" ||
                    first == "--hw-volume" || first == "--sys-volume" || first == "--hz" ||
-                   first == "--preset" || first == "--help";
+                   first == "--preset" || first == "--touch" || first == "--help";
         }
 
         private static int RunCliCommand(string[] args, AppConfig config, string exePath)
@@ -151,6 +151,27 @@ namespace ThinkTX16TControl
                     {
                         controller.ApplyPreset(args[++i]);
                         Thread.Sleep(300);
+                    }
+                    else if (flag == "--touch" && i + 1 < args.Length)
+                    {
+                        string val = args[++i].ToLowerInvariant();
+                        string msg = null;
+                        if (val == "on" || val == "enable" || val == "1" || val == "true")
+                        {
+                            controller.SetTouchEnabled(true, out msg);
+                        }
+                        else if (val == "off" || val == "disable" || val == "0" || val == "false")
+                        {
+                            controller.SetTouchEnabled(false, out msg);
+                        }
+                        else if (val == "toggle")
+                        {
+                            controller.SetTouchEnabled(!controller.GetSnapshot(false).touchEnabled, out msg);
+                        }
+                        if (!string.IsNullOrEmpty(msg))
+                        {
+                            Console.WriteLine(msg);
+                        }
                     }
                 }
             }

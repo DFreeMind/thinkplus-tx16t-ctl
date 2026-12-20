@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -113,6 +114,8 @@ namespace ThinkTX16TControl
         public const string Refresh = "M21,4 L21,10 L15,10 M3,20 L3,14 L9,14 M4.5,9 A9,9 0 0,1 19,7.5 L21,10 M19.5,15 A9,9 0 0,1 5,16.5 L3,14";
         public const string Power = "M12,2 L12,12 M18.36,6.64 A9,9 0 1,1 5.64,6.64";
         public const string Lock = "M5,11 L19,11 L19,21 L5,21 Z M8,11 L8,7 A4,4 0 0,1 16,7 L16,11";
+        public const string Touch = "M12,12 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 M12,4 A8,8 0 0,1 20,12 M4,12 A8,8 0 0,1 12,4 M12,15 L12,21";
+        public const string ChevronDown = "M6,9 L12,15 L18,9";
         public const string Close = "M6,6 L18,18 M18,6 L6,18";
         public const string Check = "M5,12.5 L10,17.5 L19,7";
 
@@ -291,6 +294,292 @@ namespace ThinkTX16TControl
                     ((Path)vb.Child).Stroke = fg;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Theme-aware rounded dropdown matching StudioButton / StudioSliderCard in both Light and Dark modes.
+    /// </summary>
+    internal sealed class StudioDropdown : Border
+    {
+        private sealed class RowRef
+        {
+            public string Key;
+            public string Label;
+            public Border RowBorder;
+            public TextBlock LabelText;
+            public Viewbox CheckIcon;
+            public bool Hovered;
+        }
+
+        private UiPalette _palette = UiPalette.Light;
+        private bool _hovered;
+        private bool _isOpen;
+        private DateTime _lastClosedUtc = DateTime.MinValue;
+
+        private readonly TextBlock _selectedText;
+        private readonly Viewbox _chevronIcon;
+        private readonly Popup _popup;
+        private readonly Border _popupBorder;
+        private readonly StackPanel _itemsPanel;
+
+        private readonly List<KeyValuePair<string, string>> _items = new List<KeyValuePair<string, string>>();
+        private readonly List<RowRef> _rows = new List<RowRef>();
+        private string _selectedKey = "";
+
+        public event Action<string, string> SelectionChanged;
+
+        public StudioDropdown()
+        {
+            CornerRadius = new CornerRadius(9);
+            BorderThickness = new Thickness(1);
+            Padding = new Thickness(11, 7, 10, 7);
+            Cursor = Cursors.Hand;
+            SnapsToDevicePixels = true;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _selectedText = new TextBlock
+            {
+                Text = "请选择...",
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            Grid.SetColumn(_selectedText, 0);
+            grid.Children.Add(_selectedText);
+
+            _chevronIcon = VectorIcons.Make(VectorIcons.ChevronDown, _palette.TextMuted, 13, 2.0);
+            _chevronIcon.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(_chevronIcon, 1);
+            grid.Children.Add(_chevronIcon);
+
+            Child = grid;
+
+            _itemsPanel = new StackPanel();
+            var scroll = new ScrollViewer
+            {
+                MaxHeight = 230,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = _itemsPanel
+            };
+
+            _popupBorder = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(5),
+                Margin = new Thickness(6, 2, 6, 10),
+                SnapsToDevicePixels = true,
+                Child = scroll,
+                Effect = new DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 16,
+                    ShadowDepth = 4,
+                    Opacity = 0.25
+                }
+            };
+
+            _popup = new Popup
+            {
+                AllowsTransparency = true,
+                StaysOpen = false,
+                Placement = PlacementMode.Bottom,
+                VerticalOffset = 4,
+                HorizontalOffset = -6,
+                PlacementTarget = this,
+                PopupAnimation = PopupAnimation.Fade,
+                Child = _popupBorder
+            };
+
+            _popup.Closed += (s, e) =>
+            {
+                _isOpen = false;
+                _lastClosedUtc = DateTime.UtcNow;
+                RefreshVisual();
+            };
+
+            MouseEnter += (s, e) => { _hovered = true; RefreshVisual(); };
+            MouseLeave += (s, e) => { _hovered = false; RefreshVisual(); };
+            MouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                if (_isOpen)
+                {
+                    _popup.IsOpen = false;
+                    return;
+                }
+                if ((DateTime.UtcNow - _lastClosedUtc).TotalMilliseconds < 180) return;
+                if (_items.Count == 0) return;
+                _popupBorder.Width = Math.Max(ActualWidth, 180);
+                RefreshRows();
+                _isOpen = true;
+                _popup.IsOpen = true;
+                RefreshVisual();
+            };
+
+            RefreshVisual();
+        }
+
+        public void SetItems(IEnumerable<KeyValuePair<string, string>> items, string selectedKey)
+        {
+            _items.Clear();
+            if (items != null)
+            {
+                _items.AddRange(items);
+            }
+            if (selectedKey != null) _selectedKey = selectedKey;
+            RebuildRows();
+            UpdateSelectedLabel();
+            RefreshRows();
+        }
+
+        public void SetSelectedKey(string key)
+        {
+            _selectedKey = key ?? "";
+            UpdateSelectedLabel();
+            RefreshRows();
+        }
+
+        public void CloseDropDown()
+        {
+            if (_popup.IsOpen) _popup.IsOpen = false;
+        }
+
+        public void ApplyPalette(UiPalette p)
+        {
+            _palette = p;
+            RefreshVisual();
+            RefreshRows();
+        }
+
+        private void UpdateSelectedLabel()
+        {
+            foreach (var kv in _items)
+            {
+                if (string.Equals(kv.Key, _selectedKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedText.Text = kv.Value;
+                    return;
+                }
+            }
+            _selectedText.Text = _items.Count > 0 ? _items[0].Value : "暂无可选项";
+        }
+
+        private void RebuildRows()
+        {
+            _itemsPanel.Children.Clear();
+            _rows.Clear();
+
+            foreach (var kv in _items)
+            {
+                string key = kv.Key;
+                string label = kv.Value;
+
+                var rowBorder = new Border
+                {
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(9, 6, 9, 6),
+                    Margin = new Thickness(0, 1, 0, 1),
+                    Cursor = Cursors.Hand,
+                    SnapsToDevicePixels = true
+                };
+
+                var rowGrid = new Grid();
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var tb = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 12,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 8, 0)
+                };
+                Grid.SetColumn(tb, 0);
+                rowGrid.Children.Add(tb);
+
+                var check = VectorIcons.Make(VectorIcons.Check, _palette.Accent, 12, 2.2);
+                check.VerticalAlignment = VerticalAlignment.Center;
+                check.Visibility = Visibility.Collapsed;
+                Grid.SetColumn(check, 1);
+                rowGrid.Children.Add(check);
+
+                rowBorder.Child = rowGrid;
+
+                var rowRef = new RowRef
+                {
+                    Key = key,
+                    Label = label,
+                    RowBorder = rowBorder,
+                    LabelText = tb,
+                    CheckIcon = check
+                };
+                _rows.Add(rowRef);
+
+                rowBorder.MouseEnter += (s, e) => { rowRef.Hovered = true; ApplyRowStyle(rowRef); };
+                rowBorder.MouseLeave += (s, e) => { rowRef.Hovered = false; ApplyRowStyle(rowRef); };
+                rowBorder.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    _selectedKey = key;
+                    _selectedText.Text = label;
+                    RefreshRows();
+                    _popup.IsOpen = false;
+                    var handler = SelectionChanged;
+                    if (handler != null) handler(key, label);
+                };
+
+                _itemsPanel.Children.Add(rowBorder);
+            }
+        }
+
+        private void RefreshVisual()
+        {
+            var p = _palette;
+            Background = _isOpen ? p.BtnHover : (_hovered ? p.BtnHover : p.BtnBg);
+            BorderBrush = _isOpen ? p.Accent : (_hovered ? p.Accent : p.BtnBorder);
+            _selectedText.Foreground = p.TextPrimary;
+
+            var chevronPath = _chevronIcon.Child as Path;
+            if (chevronPath != null) chevronPath.Stroke = _isOpen ? p.Accent : p.TextMuted;
+
+            _popupBorder.Background = p.CardBg;
+            _popupBorder.BorderBrush = p.CardBorder;
+        }
+
+        private void RefreshRows()
+        {
+            foreach (var r in _rows) ApplyRowStyle(r);
+        }
+
+        private void ApplyRowStyle(RowRef r)
+        {
+            var p = _palette;
+            bool selected = string.Equals(r.Key, _selectedKey, StringComparison.OrdinalIgnoreCase);
+            if (selected)
+            {
+                r.RowBorder.Background = p.AccentSoft;
+                r.LabelText.Foreground = p.AccentText;
+                r.LabelText.FontWeight = FontWeights.SemiBold;
+                r.CheckIcon.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                r.RowBorder.Background = r.Hovered ? p.BtnHover : Brushes.Transparent;
+                r.LabelText.Foreground = p.TextPrimary;
+                r.LabelText.FontWeight = FontWeights.Normal;
+                r.CheckIcon.Visibility = Visibility.Collapsed;
+            }
+
+            var checkPath = r.CheckIcon.Child as Path;
+            if (checkPath != null) checkPath.Stroke = p.Accent;
         }
     }
 
@@ -746,7 +1035,6 @@ namespace ThinkTX16TControl
         private bool _darkTheme;
         private int _activeTabIndex = 0;
         private DateTime _lastDeactivatedUtc = DateTime.MinValue;
-        private bool _suppressComboEvent;
 
         public DateTime LastDeactivatedUtc { get { return _lastDeactivatedUtc; } }
 
@@ -793,7 +1081,7 @@ namespace ThinkTX16TControl
         private readonly List<TextBlock> _sectionHeaders = new List<TextBlock>();
         private readonly WrapPanel _hzPanel;
         private string _renderedHzSignature = "";
-        private readonly ComboBox _resCombo;
+        private readonly StudioDropdown _resCombo;
         private string _renderedResSignature = "";
         private readonly WrapPanel _dpiPanel;
         private string _renderedDpiSignature = "";
@@ -811,9 +1099,13 @@ namespace ThinkTX16TControl
         private readonly ScrollViewer _pageScroll;
 
         // Tab 3: Device & System
-        private readonly ComboBox _audioCombo;
+        private readonly StudioDropdown _audioCombo;
         private string _renderedAudioSignature = "";
         private readonly StudioButton _osdLockBtn;
+        private readonly StudioButton _touchBtn;
+        private readonly StudioDropdown _idleSleepCombo;
+        private readonly StudioButton _sleepOnLockBtn;
+        private readonly StudioButton _skipFullscreenBtn;
         private readonly StudioButton _hotkeyBtn;
         private readonly StudioButton _autoStartBtn;
         private readonly TextBlock _localUrlLabel;
@@ -1047,13 +1339,11 @@ namespace ThinkTX16TControl
             var resCard = MakeThemedCard();
             var resStack = new StackPanel();
             resStack.Children.Add(MakeCardTitle(VectorIcons.Display, "屏幕分辨率切换"));
-            _resCombo = new ComboBox
+            _resCombo = new StudioDropdown
             {
-                Margin = new Thickness(0, 8, 0, 0),
-                Padding = new Thickness(8, 6, 8, 6),
-                FontSize = 12.5
+                Margin = new Thickness(0, 8, 0, 0)
             };
-            _resCombo.SelectionChanged += OnResolutionComboChanged;
+            _resCombo.SelectionChanged += OnResolutionSelected;
             resStack.Children.Add(_resCombo);
             resCard.Child = resStack;
             page1.Children.Add(resCard);
@@ -1238,37 +1528,30 @@ namespace ThinkTX16TControl
             var audCard = MakeThemedCard();
             var audStack = new StackPanel();
             audStack.Children.Add(MakeCardTitle(VectorIcons.Speaker, "受控 Windows 音频输出设备"));
-            _audioCombo = new ComboBox
+            _audioCombo = new StudioDropdown
             {
-                Margin = new Thickness(0, 7, 0, 0),
-                Padding = new Thickness(8, 5, 8, 5),
-                FontSize = 12
+                Margin = new Thickness(0, 7, 0, 0)
             };
-            _audioCombo.SelectionChanged += (s, e) =>
+            _audioCombo.SelectionChanged += (id, label) =>
             {
-                if (_suppressComboEvent) return;
-                var item = _audioCombo.SelectedItem as ComboBoxItem;
-                if (item != null && item.Tag != null)
-                {
-                    _controller.SelectAudioDevice(item.Tag.ToString());
-                    ShowBanner("已切换受控音频通道: " + item.Content);
-                }
+                _controller.SelectAudioDevice(id);
+                ShowBanner("已切换受控音频通道: " + label);
             };
             audStack.Children.Add(_audioCombo);
             audCard.Child = audStack;
             page3.Children.Add(audCard);
 
-            // Input Source & Hardware Buttons
+            // Input Source & Anti-Mistouch Locks
             var devCard = MakeThemedCard();
             var devStack = new StackPanel();
-            devStack.Children.Add(MakeCardTitle(VectorIcons.Bolt, "输入信号源与机身硬件控制"));
-            var inGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 7, 0, 6) };
+            devStack.Children.Add(MakeCardTitle(VectorIcons.Bolt, "输入信号源与防误触控制"));
+            var inGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 9, 0, 8) };
             inGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("Type-C 1", () => { _controller.SetVcp(HardwareController.VCP_INPUT_SOURCE, 15); ShowBanner("已发送切换信号源: Type-C 1"); }))));
             inGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("Type-C 2", () => { _controller.SetVcp(HardwareController.VCP_INPUT_SOURCE, 16); ShowBanner("已发送切换信号源: Type-C 2"); }))));
             inGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("Mini-HDMI", () => { _controller.SetVcp(HardwareController.VCP_INPUT_SOURCE, 17); ShowBanner("已发送切换信号源: Mini-HDMI"); }))));
             devStack.Children.Add(inGrid);
 
-            var hwActGrid = new UniformGrid { Columns = 2 };
+            var lockGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 2, 0, 0) };
             _osdLockBtn = RegisterBtn(new StudioButton("机身实体键: 已解锁", () =>
             {
                 var snap = _controller.GetSnapshot(false);
@@ -1277,21 +1560,48 @@ namespace ThinkTX16TControl
                 _controller.SetVcp(HardwareController.VCP_OSD_LOCK, next);
                 ShowBanner(next == 2 ? "已锁定便携屏物理按键 (防误触)" : "已解锁便携屏物理按键");
             }, VectorIcons.Lock));
-            hwActGrid.Children.Add(WrapMargin(_osdLockBtn));
+            lockGrid.Children.Add(WrapMargin(_osdLockBtn));
 
-            hwActGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("一键息屏待机", () =>
+            _touchBtn = RegisterBtn(new StudioButton("屏幕触控: 已开启", () =>
+            {
+                var snap = _controller.GetSnapshot(false);
+                if (!snap.touchSupported)
+                {
+                    ShowBanner("未检测到可控制的触控屏 HID 设备");
+                    return;
+                }
+                bool next = !snap.touchEnabled;
+                ShowBanner("正在切换屏幕触控 (若弹出授权请点击是)...");
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    string msg;
+                    _controller.SetTouchEnabled(next, out msg);
+                    Dispatcher.BeginInvoke(new Action(() => ShowBanner(msg)));
+                });
+            }, VectorIcons.Touch));
+            lockGrid.Children.Add(WrapMargin(_touchBtn));
+            devStack.Children.Add(lockGrid);
+            devCard.Child = devStack;
+            page3.Children.Add(devCard);
+
+            // Power Standby & Hardware Maintenance
+            var maintCard = MakeThemedCard();
+            var maintStack = new StackPanel();
+            maintStack.Children.Add(MakeCardTitle(VectorIcons.Power, "电源待机与智能息屏"));
+            var hwActGrid = new UniformGrid { Columns = 3, Margin = new Thickness(0, 9, 0, 8) };
+            hwActGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("一键息屏", () =>
             {
                 ShowBanner("即将进入息屏待机 (移动鼠标或按键唤醒)...");
                 _controller.TriggerMonitorAction("power_standby");
             }, VectorIcons.Power))));
 
-            hwActGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("重新读取硬件参数", () =>
+            hwActGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("同步硬件", () =>
             {
                 _controller.RefreshAll();
                 ShowBanner("已从便携屏硬件同步最新寄存器状态");
             }, VectorIcons.Refresh))));
 
-            hwActGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("恢复出厂设置", () =>
+            hwActGrid.Children.Add(WrapMargin(RegisterBtn(new StudioButton("恢复出厂", () =>
             {
                 if (MessageBox.Show("确定要将 thinkplus TX16T 恢复出厂默认设置吗？", "确认恢复出厂", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
                 {
@@ -1300,15 +1610,61 @@ namespace ThinkTX16TControl
                 }
             }, VectorIcons.Refresh, danger: true))));
 
-            devStack.Children.Add(hwActGrid);
-            devCard.Child = devStack;
-            page3.Children.Add(devCard);
+            maintStack.Children.Add(hwActGrid);
 
-            // System AutoStart & Hotkeys
+            _idleSleepCombo = new StudioDropdown
+            {
+                Margin = new Thickness(2, 0, 2, 7)
+            };
+            _idleSleepCombo.SetItems(new[]
+            {
+                new KeyValuePair<string, string>("0", "无操作自动息屏: 关闭"),
+                new KeyValuePair<string, string>("1", "无操作自动息屏: 1 分钟"),
+                new KeyValuePair<string, string>("3", "无操作自动息屏: 3 分钟"),
+                new KeyValuePair<string, string>("5", "无操作自动息屏: 5 分钟"),
+                new KeyValuePair<string, string>("10", "无操作自动息屏: 10 分钟"),
+                new KeyValuePair<string, string>("15", "无操作自动息屏: 15 分钟"),
+                new KeyValuePair<string, string>("30", "无操作自动息屏: 30 分钟")
+            }, "0");
+            _idleSleepCombo.SelectionChanged += (key, label) =>
+            {
+                int min;
+                if (int.TryParse(key, out min))
+                {
+                    _controller.UpdateSettings(null, null, null, null, null, min, null, null);
+                    ShowBanner(min > 0 ? ("已开启无操作 " + min + " 分钟自动息屏") : "已关闭无操作自动息屏");
+                }
+            };
+            maintStack.Children.Add(_idleSleepCombo);
+
+            var sleepOptGrid = new UniformGrid { Columns = 2 };
+            _sleepOnLockBtn = RegisterBtn(new StudioButton("锁屏自动灭屏: 开启", () =>
+            {
+                var snap = _controller.GetSnapshot(false);
+                bool next = !snap.sleepOnLock;
+                _controller.UpdateSettings(null, null, null, null, null, null, next, null);
+                ShowBanner(next ? "已开启锁屏后自动灭屏 (延迟 5 秒)" : "已关闭锁屏自动灭屏");
+            }, VectorIcons.Moon));
+            sleepOptGrid.Children.Add(WrapMargin(_sleepOnLockBtn));
+
+            _skipFullscreenBtn = RegisterBtn(new StudioButton("全屏防打扰: 开启", () =>
+            {
+                var snap = _controller.GetSnapshot(false);
+                bool next = !snap.idleSkipFullscreen;
+                _controller.UpdateSettings(null, null, null, null, null, null, null, next);
+                ShowBanner(next ? "全屏观影/演示时将跳过自动息屏" : "全屏时仍会按定时自动息屏");
+            }));
+            sleepOptGrid.Children.Add(WrapMargin(_skipFullscreenBtn));
+            maintStack.Children.Add(sleepOptGrid);
+
+            maintCard.Child = maintStack;
+            page3.Children.Add(maintCard);
+
+            // System AutoStart, Hotkeys & Web Remote
             var sysCard = MakeThemedCard();
             var sysStack = new StackPanel();
-            sysStack.Children.Add(MakeCardTitle(VectorIcons.Globe, "系统驻留与全局快捷键 (Ctrl+Alt+方向键/M/1~4)"));
-            var sysToggleGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 7, 0, 6) };
+            sysStack.Children.Add(MakeCardTitle(VectorIcons.Globe, "系统驻留与网页/手机遥控"));
+            var sysToggleGrid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 9, 0, 8) };
 
             _hotkeyBtn = RegisterBtn(new StudioButton("全局快捷键: 开启", () =>
             {
@@ -1329,8 +1685,8 @@ namespace ThinkTX16TControl
             sysToggleGrid.Children.Add(WrapMargin(_autoStartBtn));
             sysStack.Children.Add(sysToggleGrid);
 
-            _localUrlLabel = new TextBlock { FontSize = 11.5, Margin = new Thickness(2, 2, 0, 2) };
-            _lanUrlLabel = new TextBlock { FontSize = 11.5, Margin = new Thickness(2, 0, 0, 6) };
+            _localUrlLabel = new TextBlock { FontSize = 11.5, Margin = new Thickness(2, 2, 0, 4) };
+            _lanUrlLabel = new TextBlock { FontSize = 11.5, Margin = new Thickness(2, 0, 0, 9) };
             sysStack.Children.Add(_localUrlLabel);
             sysStack.Children.Add(_lanUrlLabel);
 
@@ -1472,6 +1828,9 @@ namespace ThinkTX16TControl
             Deactivated += (s, e) =>
             {
                 _lastDeactivatedUtc = DateTime.UtcNow;
+                _resCombo.CloseDropDown();
+                _audioCombo.CloseDropDown();
+                _idleSleepCombo.CloseDropDown();
                 if (!_isPinned) Hide();
             };
 
@@ -1541,7 +1900,7 @@ namespace ThinkTX16TControl
             DependencyObject node = e.OriginalSource as DependencyObject;
             while (node != null && node != this)
             {
-                if (node is ButtonBase || node is ComboBox || node is ComboBoxItem)
+                if (node is ButtonBase || node is ComboBox || node is ComboBoxItem || node is StudioDropdown)
                 {
                     return;
                 }
@@ -1624,6 +1983,9 @@ namespace ThinkTX16TControl
             _rGainSlider.ApplyPalette(p);
             _gGainSlider.ApplyPalette(p);
             _bGainSlider.ApplyPalette(p);
+            _resCombo.ApplyPalette(p);
+            _audioCombo.ApplyPalette(p);
+            _idleSleepCombo.ApplyPalette(p);
 
             foreach (var btn in _allStaticButtons)
             {
@@ -1708,12 +2070,10 @@ namespace ThinkTX16TControl
             return Color.FromRgb(c(r), c(g), c(b));
         }
 
-        private void OnResolutionComboChanged(object sender, SelectionChangedEventArgs e)
+        private void OnResolutionSelected(string key, string label)
         {
-            if (_suppressComboEvent) return;
-            var item = _resCombo.SelectedItem as ComboBoxItem;
-            if (item == null || item.Tag == null) return;
-            var parts = item.Tag.ToString().Split('x');
+            if (string.IsNullOrEmpty(key)) return;
+            var parts = key.Split('x');
             if (parts.Length == 2)
             {
                 int w, h;
@@ -1769,6 +2129,22 @@ namespace ThinkTX16TControl
                 _osdLockBtn.SetText(locked ? "机身实体键: 已锁定" : "机身实体键: 已解锁");
                 _osdLockBtn.SetSelected(locked);
 
+                if (!state.touchSupported)
+                {
+                    _touchBtn.SetText("屏幕触控: 未检测");
+                    _touchBtn.SetSelected(false);
+                }
+                else if (state.touchEnabled)
+                {
+                    _touchBtn.SetText("屏幕触控: 已开启");
+                    _touchBtn.SetSelected(false);
+                }
+                else
+                {
+                    _touchBtn.SetText("屏幕触控: 已关闭");
+                    _touchBtn.SetSelected(true);
+                }
+
                 // Refresh Rate buttons (only rebuild if list changes!)
                 if (mon.availableRefreshRates != null)
                 {
@@ -1802,39 +2178,21 @@ namespace ThinkTX16TControl
                     }
                 }
 
-                // Resolution ComboBox
+                // Resolution Dropdown
                 if (mon.availableResolutions != null)
                 {
                     string resSig = string.Join("|", mon.availableResolutions.Select(r => r.width + "x" + r.height));
-                    _suppressComboEvent = true;
-                    try
+                    string curKey = mon.width + "x" + mon.height;
+                    if (resSig != _renderedResSignature)
                     {
-                        if (resSig != _renderedResSignature)
-                        {
-                            _renderedResSignature = resSig;
-                            _resCombo.Items.Clear();
-                            foreach (var r in mon.availableResolutions)
-                            {
-                                _resCombo.Items.Add(new ComboBoxItem
-                                {
-                                    Content = r.label,
-                                    Tag = r.width + "x" + r.height
-                                });
-                            }
-                        }
-                        string curKey = mon.width + "x" + mon.height;
-                        foreach (ComboBoxItem item in _resCombo.Items)
-                        {
-                            if (string.Equals(item.Tag as string, curKey, StringComparison.OrdinalIgnoreCase))
-                            {
-                                _resCombo.SelectedItem = item;
-                                break;
-                            }
-                        }
+                        _renderedResSignature = resSig;
+                        _resCombo.SetItems(
+                            mon.availableResolutions.Select(r => new KeyValuePair<string, string>(r.width + "x" + r.height, r.label)),
+                            curKey);
                     }
-                    finally
+                    else
                     {
-                        _suppressComboEvent = false;
+                        _resCombo.SetSelectedKey(curKey);
                     }
                 }
 
@@ -1891,37 +2249,17 @@ namespace ThinkTX16TControl
             if (state.audioEndpoints != null)
             {
                 string audSig = string.Join("|", state.audioEndpoints.Select(a => a.id));
-                _suppressComboEvent = true;
-                try
+                string curAudioId = audio != null ? audio.id : "";
+                if (audSig != _renderedAudioSignature)
                 {
-                    if (audSig != _renderedAudioSignature)
-                    {
-                        _renderedAudioSignature = audSig;
-                        _audioCombo.Items.Clear();
-                        foreach (var a in state.audioEndpoints)
-                        {
-                            _audioCombo.Items.Add(new ComboBoxItem
-                            {
-                                Content = a.name + (a.isDefault ? " (系统默认)" : ""),
-                                Tag = a.id
-                            });
-                        }
-                    }
-                    if (audio != null)
-                    {
-                        foreach (ComboBoxItem item in _audioCombo.Items)
-                        {
-                            if (string.Equals(item.Tag as string, audio.id, StringComparison.OrdinalIgnoreCase))
-                            {
-                                _audioCombo.SelectedItem = item;
-                                break;
-                            }
-                        }
-                    }
+                    _renderedAudioSignature = audSig;
+                    _audioCombo.SetItems(
+                        state.audioEndpoints.Select(a => new KeyValuePair<string, string>(a.id, a.name + (a.isDefault ? " (系统默认)" : ""))),
+                        curAudioId);
                 }
-                finally
+                else if (audio != null)
                 {
-                    _suppressComboEvent = false;
+                    _audioCombo.SetSelectedKey(curAudioId);
                 }
             }
 
@@ -1961,6 +2299,12 @@ namespace ThinkTX16TControl
 
             _autoStartBtn.SetText(state.autoStart ? "开机自启: 已开启" : "开机自启: 已关闭");
             _autoStartBtn.SetSelected(state.autoStart);
+
+            _idleSleepCombo.SetSelectedKey(state.idleSleepMinutes.ToString());
+            _sleepOnLockBtn.SetText(state.sleepOnLock ? "锁屏自动灭屏: 开启" : "锁屏自动灭屏: 关闭");
+            _sleepOnLockBtn.SetSelected(state.sleepOnLock);
+            _skipFullscreenBtn.SetText(state.idleSkipFullscreen ? "全屏防打扰: 开启" : "全屏防打扰: 关闭");
+            _skipFullscreenBtn.SetSelected(state.idleSkipFullscreen);
 
             string localUrl = !string.IsNullOrEmpty(state.localWebUrl) ? state.localWebUrl : ("http://127.0.0.1:" + state.webPort);
             string lanUrl = (state.webUrls != null)

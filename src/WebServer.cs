@@ -357,8 +357,23 @@ namespace ThinkTX16TControl
                         bool? lan = payload.ContainsKey("allowLan") ? (bool?)GetBool(payload, "allowLan", true) : null;
                         bool? dark = payload.ContainsKey("darkTheme") ? (bool?)GetBool(payload, "darkTheme", false) : null;
                         bool? pinned = payload.ContainsKey("windowPinned") ? (bool?)GetBool(payload, "windowPinned", false) : null;
-                        _controller.UpdateSettings(autoStart, hotkeys, lan, dark, pinned);
+                        int? idleSleep = payload.ContainsKey("idleSleepMinutes") && payload["idleSleepMinutes"] != null ? (int?)GetInt(payload, "idleSleepMinutes", 0) : null;
+                        bool? sleepLock = payload.ContainsKey("sleepOnLock") ? (bool?)GetBool(payload, "sleepOnLock", true) : null;
+                        bool? skipFs = payload.ContainsKey("idleSkipFullscreen") ? (bool?)GetBool(payload, "idleSkipFullscreen", true) : null;
+                        _controller.UpdateSettings(autoStart, hotkeys, lan, dark, pinned, idleSleep, sleepLock, skipFs);
                         WriteJsonResponse(stream, 200, new { ok = true, state = _controller.GetSnapshot(false) });
+                        return;
+                    }
+
+                    if (path == "/api/touch")
+                    {
+                        bool toggle = GetBool(payload, "toggle", false);
+                        bool target = toggle
+                            ? !_controller.GetSnapshot(false).touchEnabled
+                            : GetBool(payload, "enabled", true);
+                        string msg;
+                        bool ok = _controller.SetTouchEnabled(target, out msg);
+                        WriteJsonResponse(stream, 200, new { ok = ok, message = msg, state = _controller.GetSnapshot(false) });
                         return;
                     }
                 }
