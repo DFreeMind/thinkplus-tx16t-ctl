@@ -1596,62 +1596,85 @@ namespace ThinkTX16TControl
         }
 
         #region Audio Control
+        private static void SafeReleaseCom(object obj)
+        {
+            if (obj != null && Marshal.IsComObject(obj))
+            {
+                try { Marshal.ReleaseComObject(obj); } catch { }
+            }
+        }
+
         public void RefreshAudioCache()
         {
             var list = new List<AudioEndpointSnapshot>();
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice defDev = null;
+            IMMDeviceCollection col = null;
             try
             {
-                var enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
+                enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
                 string defaultId = "";
-                IMMDevice defDev;
                 if (enumerator.GetDefaultAudioEndpoint(0, 1, out defDev) == 0 && defDev != null)
                 {
                     defDev.GetId(out defaultId);
                 }
 
-                IMMDeviceCollection col;
                 if (enumerator.EnumAudioEndpoints(0, 1, out col) == 0 && col != null)
                 {
                     uint count;
                     col.GetCount(out count);
                     for (uint i = 0; i < count; i++)
                     {
-                        IMMDevice dev;
-                        if (col.Item(i, out dev) == 0 && dev != null)
+                        IMMDevice dev = null;
+                        object volObj = null;
+                        try
                         {
-                            string id;
-                            dev.GetId(out id);
-                            string name = GetAudioDeviceFriendlyName(dev);
-                            Guid iid = typeof(IAudioEndpointVolume).GUID;
-                            object volObj;
-                            if (dev.Activate(ref iid, 23, IntPtr.Zero, out volObj) == 0 && volObj != null)
+                            if (col.Item(i, out dev) == 0 && dev != null)
                             {
-                                var epVol = (IAudioEndpointVolume)volObj;
-                                float scalar;
-                                bool mute;
-                                epVol.GetMasterVolumeLevelScalar(out scalar);
-                                epVol.GetMute(out mute);
-
-                                bool isTx = name != null && (
-                                    name.IndexOf("TX16T", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    name.IndexOf("MLJ1600", StringComparison.OrdinalIgnoreCase) >= 0);
-
-                                list.Add(new AudioEndpointSnapshot
+                                string id;
+                                dev.GetId(out id);
+                                string name = GetAudioDeviceFriendlyName(dev);
+                                Guid iid = typeof(IAudioEndpointVolume).GUID;
+                                if (dev.Activate(ref iid, 23, IntPtr.Zero, out volObj) == 0 && volObj != null)
                                 {
-                                    id = id,
-                                    name = name,
-                                    volume = (int)Math.Round(scalar * 100.0f),
-                                    muted = mute,
-                                    isDefault = (id == defaultId),
-                                    isTX16T = isTx
-                                });
+                                    var epVol = (IAudioEndpointVolume)volObj;
+                                    float scalar;
+                                    bool mute;
+                                    epVol.GetMasterVolumeLevelScalar(out scalar);
+                                    epVol.GetMute(out mute);
+
+                                    bool isTx = name != null && (
+                                        name.IndexOf("TX16T", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                        name.IndexOf("MLJ1600", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                                    list.Add(new AudioEndpointSnapshot
+                                    {
+                                        id = id,
+                                        name = name,
+                                        volume = (int)Math.Round(scalar * 100.0f),
+                                        muted = mute,
+                                        isDefault = (id == defaultId),
+                                        isTX16T = isTx
+                                    });
+                                }
                             }
+                        }
+                        finally
+                        {
+                            SafeReleaseCom(volObj);
+                            SafeReleaseCom(dev);
                         }
                     }
                 }
             }
             catch
             {
+            }
+            finally
+            {
+                SafeReleaseCom(col);
+                SafeReleaseCom(defDev);
+                SafeReleaseCom(enumerator);
             }
 
             lock (_lock)
@@ -1682,29 +1705,35 @@ namespace ThinkTX16TControl
                 lock (_lock) { target = ResolvePreferredAudioTargetLocked(); }
             }
 
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice defDev = null;
+            IMMDeviceCollection col = null;
+            IMMDevice chosen = null;
+            object volObj = null;
             try
             {
-                var enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
+                enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
                 string defaultId = "";
-                IMMDevice defDev;
                 if (enumerator.GetDefaultAudioEndpoint(0, 1, out defDev) == 0 && defDev != null)
                 {
                     defDev.GetId(out defaultId);
                 }
 
-                IMMDeviceCollection col;
                 if (enumerator.EnumAudioEndpoints(0, 1, out col) == 0 && col != null)
                 {
                     uint count;
                     col.GetCount(out count);
-                    IMMDevice chosen = null;
                     string chosenName = "";
                     string chosenId = "";
 
                     for (uint i = 0; i < count; i++)
                     {
-                        IMMDevice dev;
-                        if (col.Item(i, out dev) != 0 || dev == null) continue;
+                        IMMDevice dev = null;
+                        if (col.Item(i, out dev) != 0 || dev == null)
+                        {
+                            SafeReleaseCom(dev);
+                            continue;
+                        }
                         string id;
                         dev.GetId(out id);
                         string name = GetAudioDeviceFriendlyName(dev);
@@ -1719,6 +1748,7 @@ namespace ThinkTX16TControl
                             chosenId = id;
                             break;
                         }
+                        SafeReleaseCom(dev);
                     }
 
                     if (chosen == null && defDev != null)
@@ -1731,7 +1761,6 @@ namespace ThinkTX16TControl
                     if (chosen != null)
                     {
                         Guid iid = typeof(IAudioEndpointVolume).GUID;
-                        object volObj;
                         if (chosen.Activate(ref iid, 23, IntPtr.Zero, out volObj) == 0 && volObj != null)
                         {
                             var epVol = (IAudioEndpointVolume)volObj;
@@ -1777,6 +1806,14 @@ namespace ThinkTX16TControl
             catch
             {
             }
+            finally
+            {
+                SafeReleaseCom(volObj);
+                if (chosen != null && !object.ReferenceEquals(chosen, defDev)) SafeReleaseCom(chosen);
+                SafeReleaseCom(col);
+                SafeReleaseCom(defDev);
+                SafeReleaseCom(enumerator);
+            }
 
             RefreshAudioCache();
             NotifyStateChanged();
@@ -1804,9 +1841,9 @@ namespace ThinkTX16TControl
 
         private static string GetAudioDeviceFriendlyName(IMMDevice dev)
         {
+            IPropertyStore store = null;
             try
             {
-                IPropertyStore store;
                 if (dev.OpenPropertyStore(0, out store) == 0 && store != null)
                 {
                     var pk = new PROPERTYKEY
@@ -1823,6 +1860,10 @@ namespace ThinkTX16TControl
             }
             catch
             {
+            }
+            finally
+            {
+                SafeReleaseCom(store);
             }
             return "Audio Output";
         }

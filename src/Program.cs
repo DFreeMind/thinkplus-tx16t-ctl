@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace ThinkTX16TControl
 {
@@ -53,6 +55,8 @@ namespace ThinkTX16TControl
                     }
                     return 0;
                 }
+
+                RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
                 var app = new Application
                 {

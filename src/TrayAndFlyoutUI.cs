@@ -1834,6 +1834,11 @@ namespace ThinkTX16TControl
                 if (!_isPinned) Hide();
             };
 
+            IsVisibleChanged += (s, e) =>
+            {
+                if (!IsVisible) MemoryHelper.TrimWorkingSet();
+            };
+
             SwitchTab(0);
             ApplyThemePalette();
         }
@@ -2406,6 +2411,26 @@ namespace ThinkTX16TControl
         }
     }
 
+    internal static class MemoryHelper
+    {
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        public static void TrimWorkingSet()
+        {
+            try
+            {
+                SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+            }
+            catch
+            {
+            }
+        }
+    }
+
     public class TrayAppCoordinator : IDisposable
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -2443,7 +2468,7 @@ namespace ThinkTX16TControl
         private readonly Drawing.Icon _customIcon;
         private readonly StudioControlWindow _window;
         private readonly HudOverlayWindow _hud;
-        private readonly ScreenFilterOverlayWindow _filterOverlay;
+        private ScreenFilterOverlayWindow _filterOverlay;
         private HwndSource _messageSink;
         private bool _hotkeysRegistered;
         private int _webPort;
@@ -2456,7 +2481,7 @@ namespace ThinkTX16TControl
 
             _window = new StudioControlWindow(_controller, OpenWebConsole);
             _hud = new HudOverlayWindow();
-            _filterOverlay = new ScreenFilterOverlayWindow();
+            _filterOverlay = null;
 
             _customIcon = CreateThinkTrayIcon();
             _notifyIcon = new Forms.NotifyIcon
@@ -2493,7 +2518,17 @@ namespace ThinkTX16TControl
                 _dispatcher.BeginInvoke(new Action(() =>
                 {
                     SyncHotkeysRegistration();
-                    _filterOverlay.ApplyOverlay(snap.softwareDimmer, snap.warmFilter, _controller.GetActiveMonitorBounds());
+                    if (snap.softwareDimmer > 0 || snap.warmFilter > 0)
+                    {
+                        if (_filterOverlay == null) _filterOverlay = new ScreenFilterOverlayWindow();
+                        _filterOverlay.ApplyOverlay(snap.softwareDimmer, snap.warmFilter, _controller.GetActiveMonitorBounds());
+                    }
+                    else if (_filterOverlay != null)
+                    {
+                        _filterOverlay.Close();
+                        _filterOverlay = null;
+                        MemoryHelper.TrimWorkingSet();
+                    }
                     if (_window.IsVisible)
                     {
                         _window.RenderState(snap);
